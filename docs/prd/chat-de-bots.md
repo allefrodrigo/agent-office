@@ -279,6 +279,23 @@ A tela "⚡ Automações" lista e mostra no calendário todas as automações do
 - As rotinas aparecem em Automações com o selo "rotina". "Converter em bot" cria um bot com o nome do agente da rotina (ou o da rotina), a tarefa como função e a agenda como automação; a rotina original é pausada, nunca apagada.
 - O quadro de rotinas da parede mostra as automações de agenda dos bots junto com as rotinas.
 
+### Pedir a um agente
+
+Você pode pedir a qualquer agente do escritório que configure os bots: "cria um bot que revisa os PRs em dias úteis às 9h", "copia o Vigia como Vigia da noite, às 21h", "renomeia", "liga um cron", "pausa as automações do Relator". O agente usa as ferramentas `bot*` do servidor `office`:
+
+| Ferramenta | O que faz |
+|---|---|
+| `bots_list`, `bot_get` | Leem os bots, com andar, modo, conexões e as automações com os ids |
+| `bot_create` | Cria do zero ou de um modelo da galeria; com `schedule`, já liga a agenda |
+| `bot_update` | Muda e renomeia; só os campos enviados mudam, e a agenda com o nome do bot passa a ter o nome novo |
+| `bot_duplicate` | Copia com outro nome e ajustes; as automações vêm pausadas |
+| `bot_delete` | Apaga o bot, a conversa, a memória e as automações |
+| `bot_schedule_save` | Liga ou muda uma agenda: todo dia, dias da semana, intervalo, cron ou uma vez |
+| `bot_trigger_save` | Liga ou muda um evento: ticket criado ou movido, ata pronta, outro bot terminou |
+| `bot_automation_update` | Pausa, retoma ou apaga uma automação, ou pausa e retoma todas de um bot |
+
+Tudo passa pelas mesmas checagens dos formulários. O que dá mais poder a um bot espera o seu sim num cartão do escritório, com o motivo em cada linha: um modo que pede menos, uma ação sensível a menos, mais conexões, sair da worktree, uma pasta fora dos andares, outras contas, um teto de gasto maior, uma função ou tarefa nova para um bot que não pede tudo, e apagar. Um "Não" deixa tudo como estava. Só agentes que não são bots recebem essas ferramentas: um bot nunca edita bots. Decisão em [ADR 0018](../adr/0018-agentes-configuram-bots.md).
+
 ### No escritório
 
 - O agente de um bot tem a etiqueta "bot" no nome e a cor do bot no diamante de conta.
@@ -344,6 +361,7 @@ Chamada sensível e marcada no bot → o hook devolve `permissionDecision: 'ask'
 
 - **Nunca "Sem pedir nada".** `validate.ts` recusa `bypassPermissions` para bot; o `BotStore` troca para `default` ao carregar; o runner confere de novo antes de contratar.
 - **Guarda ligado por padrão.** Desmarcar um tipo pede confirmação e mostra o risco.
+- **Agentes configuram bots com freio.** As ferramentas `bot*` do `office` só aparecem para agentes que não são bots, e o que dá mais poder a um bot espera o seu sim, seja qual for o modo do agente (a ferramenta pede, não o `canUseTool`). Veja "Pedir a um agente".
 - **Ferramentas do Chat com escopo.** `chat_post` só nos canais de que o bot é membro; `bot_ask` só para bots do mesmo canal; `memory_*` só no `memoria.md` do próprio bot, com caminho fixo e limite de 16 KB.
 - **Laços.** Limite por hora, profundidade 3 e "nunca a si mesmo", testados.
 - **Roteador.** Recebe só nomes, funções, o tema e as últimas mensagens do canal; não tem ferramentas. Uma mensagem que tenta mandar o roteador escolher outro bot só troca quem responde, entre os membros.

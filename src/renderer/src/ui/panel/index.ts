@@ -3,7 +3,7 @@ import { FEED_MAX } from './helpers'
 import { PanelComposer } from './composer'
 
 export type { PanelActions } from './helpers'
-export { contextLevel, helpersChip, modelLabel } from './helpers'
+export { branchChip, contextLevel, helpersChip, modelLabel } from './helpers'
 export { tokensLabel, warnTokens } from './economy'
 export { entryCategory } from './entries'
 

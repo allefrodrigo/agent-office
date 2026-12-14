@@ -18,6 +18,7 @@ import { captureConsole, initLog, log, secret } from './log'
 import { dropInheritedClaudeEnv, loadShellPath, stressDataDirError } from './env'
 import { isDir, loadSquads, squadInfo } from './squads'
 import { MacJobs } from './mac-jobs'
+import { BranchWatch } from './branches'
 import { RoutineScheduler, RoutineStore } from './routines'
 import { MeetingStore } from './meetings/store'
 import { Store } from './store'
@@ -58,6 +59,8 @@ import { registerBotAutomationsIpc } from './ipc/bots-automations'
 import { ChannelService, runnerHost } from './bots/channels'
 import { makeRouter } from './bots/router'
 import { channelTools } from './bots/mcp-channels'
+import { adminTools } from './bots/mcp-admin'
+import { botsApi } from './bots/api'
 import { registerBotChannelsIpc } from './ipc/bots-channels'
 import { CrmStore } from './crm/store'
 import { registerCrmIpc } from './ipc/crm'
@@ -449,11 +452,38 @@ app.whenReady().then(async () => {
     broadcast: (triggers) => broadcast({ type: 'botTriggers', triggers }),
   })
   botEvents.triggers = triggers
+  // Deleting a bot takes its routines and event automations along (and pauses the ones waiting on it).
+  const botDeleted = (id: string) => {
+    routines.removeForBot(id)
+    triggers.removeForBot(id)
+  }
+  // Office agents (not bots) set the bots up for the player through the office server; what
+  // gives a bot more power, or deletes, waits for the player's yes on a card (bots/admin-policy.ts).
+  botTools.setAdmin(
+    adminTools({
+      bots: () => botStore.bots,
+      api: botsApi({ store: botStore, runner: bots, settings: () => store.settings, broadcast, onDeleted: botDeleted }),
+      routines,
+      triggers,
+      settings: () => store.settings,
+      ask: (agent, req) =>
+        new Promise((resolve) => {
+          manager.requestDecision(
+            agent.id,
+            { kind: 'tool', toolName: req.tool, title: req.title, detail: req.detail, input: req.input, context: 'Chat dos bots', canAlwaysAllow: false },
+            (d) => resolve(d.behavior === 'deny' ? { ok: false, message: d.message } : { ok: true }),
+          )
+        }),
+    }),
+  )
   // Timers stop while the Mac sleeps: runs whose time passed follow the routine's choice.
   powerMonitor.on('resume', () => routines.check())
   // launchd's own schedules (Mochilinho, backups…), read only, beside the routines
   const macJobs = new MacJobs()
   macJobs.on('jobs', (jobs) => broadcast({ type: 'macJobs', jobs }))
+  // The git branch of each agent's folder, for the roster and the badge.
+  const branches = new BranchWatch(manager)
+  manager.on('event', (e: OfficeEvent) => branches.onEvent(e))
   book.on('today', (today) => broadcast({ type: 'ledger:today', today }))
 
   const system = new SystemMonitor()
@@ -522,6 +552,7 @@ app.whenReady().then(async () => {
     usage: () => stats.toolUsage(7),
     settings: () => store.settings,
   })
+  manager.configuredMcp = () => tools.configuredNames()
   void accounts.check()
   // Auto-update (packaged app only): restarting asks first while agents work or permissions wait.
   const updater = new Updater({
@@ -622,11 +653,7 @@ app.whenReady().then(async () => {
     tools,
     botStore,
     bots,
-    // Deleting a bot takes its routines and event automations along (and pauses the ones waiting on it).
-    botDeleted: (id: string) => {
-      routines.removeForBot(id)
-      triggers.removeForBot(id)
-    },
+    botDeleted,
     crmStore,
     broadcast,
     updateBadge,
@@ -770,6 +797,7 @@ app.whenReady().then(async () => {
   // Bot agents restored from office.json go back to their bots; idle ones leave after a while.
   bots.start()
   macJobs.start()
+  branches.start()
   if (stress) startStress(manager)
   if (process.env.AGENT_OFFICE_SEED) seedAgents(manager, process.env.AGENT_OFFICE_SEED)
   if (process.env.AGENT_OFFICE_SHOTS) captureShots(win, process.env.AGENT_OFFICE_SHOTS)
@@ -799,6 +827,7 @@ app.whenReady().then(async () => {
     crmChat?.stop()
     crmWhatsapp?.stop()
     macJobs.stop()
+    branches.stop()
     void stopAllWhisper()
     store.flush()
     board.flush()

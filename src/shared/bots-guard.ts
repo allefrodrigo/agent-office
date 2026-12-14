@@ -113,8 +113,14 @@ function mcpKinds(tool: string, input: Record<string, unknown>, opts: GuardOptio
   // A query tool (by its name or an argument called sql, query, statement, execute): every text
   // must be one plain read, or clearly not SQL (an identifier, a number, a date). Anything else,
   // or input not read to the end, asks.
-  if (w.some((x) => SQLISH.has(x)) || keys.some((k) => words(k).some((x) => SQLISH.has(x)))) {
-    if (!complete || strings.some((s) => !notSql(s) && !readOnlySql(s))) return all(found)
+  const sqlName = w.some((x) => SQLISH.has(x))
+  const sqlKeys = keys.flatMap(words).filter((x) => SQLISH.has(x))
+  if (sqlName || sqlKeys.length) {
+    // A search filter (is:unresolved) also counts as not SQL, but only where it is expected: a
+    // tool that reads by its name and takes the text in a `query` argument (sentry search_issues).
+    // Never for a tool called query, sql or execute, nor beside a `sql` or `statement` argument.
+    const filters = reads && !sqlName && sqlKeys.every((k) => k === 'query' || k === 'queries')
+    if (!complete || strings.some((s) => !notSql(s) && !readOnlySql(s) && !(filters && searchFilter(s)))) return all(found)
     if (!reads && (w.includes('sql') || w.includes('statement')) && !strings.some(readOnlySql)) return all(found)
   }
   nameKinds(w, reads, found)
@@ -184,6 +190,25 @@ const notSql = (s: string) =>
   (/^[A-Za-z_][\w.-]*$/.test(s) && !SQL_VERBS.has(s.toLowerCase())) ||
   /^-?\d+(\.\d+)?$/.test(s) ||
   /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/.test(s)
+/** Statements of one word in T-SQL (the only dialect where `label:` may come before one) and openers SQL_VERBS leaves out. */
+const SQL_RARE = new Set('reconfigure revert deny dbcc bulk waitfor'.split(' '))
+/** One term of a search filter: field:value, with no quote, parenthesis, ;, $, backtick or space in it. */
+const FILTER_TERM = /^!?[A-Za-z_][\w.-]*:[\w.:+*@/,=<>!%~^-]+$/
+/** A value that starts with a digit and is not a number or a date (24h, 90d, 7d). */
+const DIGIT_LED = /^\d[\w.-]*$/
+const MAX_FILTER_TERMS = 20
+/**
+ * Clearly not SQL either: a search filter made only of field:value terms (is:unresolved,
+ * lastSeen:-24h, timestamp:>=2026-11-25T00:00:00). No statement is written as words that all
+ * carry a colon, so it cannot run as SQL. Free text still asks, and so does any SQL verb, in a
+ * field or in a value, or a comment.
+ */
+function searchFilter(s: string): boolean {
+  const terms = s.trim().split(/\s+/)
+  if (terms.length > MAX_FILTER_TERMS || !terms.every((t) => FILTER_TERM.test(t) || DIGIT_LED.test(t))) return false
+  if (/--|\/\*|\*\//.test(s) || SQL_WRITE.test(s)) return false
+  return !(s.toLowerCase().match(/[a-z]+/g) ?? []).some((x) => SQL_VERBS.has(x) || SQL_RARE.has(x))
+}
 /** PRAGMAs that read one table or index: bare or with one identifier, table_info(users). */
 const TABLE_PRAGMAS = new Set(['table_info', 'table_xinfo', 'index_list', 'index_info', 'index_xinfo', 'foreign_key_list'])
 /** PRAGMAs that read a setting: only bare. With an argument, journal_mode(x) or user_version(1) writes. */

@@ -83,6 +83,26 @@ export interface AgentSummary {
    * the floor, the cost book and the tickets keep counting it there.
    */
   worktree?: WorktreeInfo
+  /** Git branch of the folder the agent works in, read every few seconds. Missing = not a git repo. */
+  git?: GitBranch
+}
+
+/** Where an agent's folder stands in git: the branch and whether it is on the remote (GitHub). */
+export interface GitBranch {
+  /** Checked-out branch; '' when HEAD is detached (`commit` says where). */
+  branch: string
+  /** Short sha, only when HEAD is detached. */
+  commit?: string
+  /** Tracking branch on a remote, e.g. "origin/feat/x". Missing = never pushed: only on this computer. */
+  upstream?: string
+  /** The tracking branch was deleted on the remote. */
+  gone?: boolean
+  /** Commits not pushed yet. */
+  ahead?: number
+  /** Commits on the remote not pulled yet. */
+  behind?: number
+  /** The branch's page on GitHub, when the remote is github.com. */
+  url?: string
 }
 
 /** An agent's isolated copy of the repo: `git worktree` on its own branch. */
@@ -97,6 +117,8 @@ export interface WorktreeInfo {
   branch: string
   /** Commit the branch started from. */
   base: string
+  /** Branch the project folder was on when the copy was made. Missing = detached HEAD, or unknown. */
+  from?: string
 }
 
 /** One agent copy in Bastidores → Worktrees. */

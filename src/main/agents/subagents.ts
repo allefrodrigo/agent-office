@@ -208,22 +208,16 @@ export abstract class AgentSubagents extends AgentRotation {
     this.emit('tasks')
   }
 
-  /** MCP servers turned off in Bastidores stay off for every new CLI. */
+  /**
+   * MCP servers turned off in Bastidores stay off for every new CLI. A bot's connections are
+   * not done here: toggleMcpServer is saved for the folder, so its CLI starts with the
+   * servers it was not given denied instead (deniedServers in startQuery).
+   */
   protected applyMcpOff(agent: Agent): void {
     const q = agent.query
-    const off = new Set(this.store.settings.disabledMcp ?? [])
-    for (const name of off) {
+    for (const name of this.store.settings.disabledMcp ?? []) {
       if (name !== 'office') q?.toggleMcpServer(name, false).catch(() => undefined)
     }
-    // Chat dos bots: a bot sees only the connections ticked in its profile (appsHook denies the rest meanwhile).
-    const apps = agent.summary.bot ? this.botHooks?.apps(agent.summary) : 'all'
-    if (!q || !apps || apps === 'all') return
-    q.mcpServerStatus()
-      .then((list) => {
-        if (agent.query !== q) return
-        for (const s of list) if (!off.has(s.name) && !this.mcpAllowed(agent, s.name)) q.toggleMcpServer(s.name, false).catch(() => undefined)
-      })
-      .catch(() => undefined)
   }
 
   /** Whether this agent may see an MCP server: a bot only the ones ticked in its profile, the office's always. */

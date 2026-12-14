@@ -8,7 +8,7 @@ import { findClaude } from '../claude-path'
 import { findSquad, memberAgents, orchestratorPrompt, teamGuard, type SquadDefinition } from '../squads'
 import { takeSnapshot } from '../git'
 import { SENSITIVE_KINDS } from '@shared/types'
-import { appsHook, cliMode, guardHook } from '../bots/guard'
+import { appsHook, cliMode, deniedServers, guardHook } from '../bots/guard'
 import { InputQueue, kTokens, toMs, WRITE_TOOLS, type Agent, type Prompt } from './types'
 import { AgentOffice } from './office'
 
@@ -107,6 +107,8 @@ export abstract class AgentSdk extends AgentOffice {
     const botGuard = s.bot ? [...appsHook(() => bot?.apps(s) ?? 'all'), ...guardHook(() => bot?.askBefore(s) ?? SENSITIVE_KINDS)] : []
     const hooks = [...(squad ? teamGuard(squad) : []), ...botGuard]
     const botText = bot?.prompt(s)
+    // Chat dos bots: the connections not ticked never load in this CLI, and nothing is saved for the folder.
+    const denied = s.bot ? deniedServers(bot?.apps(s) ?? [], [...(this.configuredMcp?.() ?? []), ...this.seenMcp], !!this.officeTools) : []
 
     const q = query({
       prompt: input,
@@ -128,6 +130,7 @@ export abstract class AgentSdk extends AgentOffice {
             `Your name in this office is ${s.name}. Your final message for each task is handed to the user in person as a report: ` +
             'open with the outcome in one or two sentences, then list the key details. Reply in the language the user wrote in. ' +
             'The office has a kanban board of tickets (keys like AO-12); use the mcp__office__ tools to read, open, comment on and move tickets when asked or when you are working on one.' +
+            (s.bot ? '' : ' When the user asks you to set up the bots of the Chat (create, edit, rename, copy, delete, schedule or cron, event automations), use the mcp__office__bot* tools instead of editing bots.json.') +
             ' The user can run a shell command themselves by sending a message that starts with "!" (for example `! git push origin main`): ' +
             'the office runs it in your folder without you, and its output reaches you in <bash-input>, <bash-stdout> and <bash-stderr> tags with their next message. ' +
             'When a step needs the user\'s own authorization (pushing to a main branch, deploying, a production script), give it to them as one `! command` line instead of running it.' +
@@ -141,6 +144,7 @@ export abstract class AgentSdk extends AgentOffice {
         ...(squad ? { agents: memberAgents(squad) } : {}),
         ...(hooks.length ? { hooks: { PreToolUse: hooks } } : {}),
         ...(this.officeTools ? { mcpServers: { office: this.officeTools(s) } } : {}),
+        ...(denied.length ? { settings: { deniedMcpServers: denied } } : {}),
         // Lets the terminal bridge ignore hook events coming from office-managed sessions.
         env: {
           ...accountEnv(account),
@@ -203,6 +207,7 @@ export abstract class AgentSdk extends AgentOffice {
         if (msg.subtype === 'init') {
           agent.summary.model = msg.model
           agent.init = { skills: msg.skills ?? [], plugins: msg.plugins ?? [], mcp: msg.mcp_servers ?? [] }
+          for (const server of agent.init.mcp) this.seenMcp.add(server.name)
           this.applyMcpOff(agent)
           if (agent.summary.status === 'starting') this.setStatus(agent, 'working', 'Lendo a tarefa')
         } else if (msg.subtype === 'status' && msg.status === 'compacting') {

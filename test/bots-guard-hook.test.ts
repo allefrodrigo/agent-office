@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { HookCallbackMatcher, HookInput } from '@anthropic-ai/claude-agent-sdk'
-import { appAllowed, appsHook, cliMode, guardHook, heldKind, modeAllows } from '../src/main/bots/guard'
+import { appAllowed, appsHook, cliMode, deniedServers, guardHook, heldKind, modeAllows } from '../src/main/bots/guard'
 import { SENSITIVE_KINDS } from '../src/shared/types/bots'
 
 /** Runs the first hook of a matcher list as the CLI would, for a PreToolUse call. */
@@ -99,6 +99,22 @@ describe('appsHook', () => {
     const list = await fire(hook, 'ListMcpResourcesTool', {})
     expect(list).toHaveProperty('hookSpecificOutput.permissionDecision', 'deny')
     expect(await fire(hook, 'ReadMcpResourceTool', { server: 'github', uri: 'x' })).toEqual({})
+  })
+})
+
+describe('deniedServers', () => {
+  it('denies every known server the bot was not given, never the office', () => {
+    const known = ['sentry', 'foodwise-tickets', 'office', 'claude.ai Gmail', 'sentry', '']
+    expect(deniedServers(['foodwise-tickets'], known)).toEqual([{ serverName: 'claude.ai Gmail' }, { serverName: 'sentry' }])
+  })
+
+  it('a bot that sees every connection denies none; one with none denies all but the office', () => {
+    expect(deniedServers('all', ['sentry', 'claude.ai Gmail'])).toEqual([])
+    expect(deniedServers([], ['office', 'sentry'])).toEqual([{ serverName: 'sentry' }])
+  })
+
+  it('without the office\'s own server, a configured one called office is denied too', () => {
+    expect(deniedServers([], ['office', 'sentry'], false)).toEqual([{ serverName: 'office' }, { serverName: 'sentry' }])
   })
 })
 

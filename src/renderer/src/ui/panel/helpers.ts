@@ -1,4 +1,5 @@
 import { helperActivity } from '@shared/describe'
+import { branchView } from '@shared/git-branch'
 import type { AccountLimit, AgentSummary, AttachmentKind, LogEntry } from '@shared/types'
 import { h, icon } from '../dom'
 
@@ -68,14 +69,37 @@ export function toBase64(file: File): Promise<string> {
 }
 
 /** The agent's own branch when it works in a worktree: "agent/ada-1234abcd" shows as "ada-1234abcd". */
+/**
+ * The git branch the agent works on: the branch itself, or "cópia de <branch>" while it is
+ * on its worktree's own branch. A cloud = the agent's branch is on GitHub (or another
+ * remote); none = only on this computer. The tooltip says which, and what is not pushed yet.
+ */
 export function branchChip(a: AgentSummary): HTMLElement | null {
-  if (!a.worktree) return null
+  const v = branchView(a)
+  if (!v) return null
   return h(
     'span',
-    { class: 'chip chip-branch', title: `Cópia isolada (worktree) no branch ${a.worktree.branch}\n${a.worktree.root}` },
+    { class: `chip chip-branch chip-branch-${v.where}${v.copy ? ' chip-branch-copy' : ''}`, title: v.title },
     icon('branch', 11),
-    a.worktree.branch.replace(/^agent\//, ''),
+    v.prefix ? h('span', { class: 'chip-branch-pre' }, v.prefix) : null,
+    h('span', { class: 'chip-branch-name' }, v.label),
+    v.sync ? h('span', { class: 'chip-branch-sync' }, v.sync) : null,
+    v.where !== 'local' ? icon('cloud', 11) : null,
   )
+}
+
+/** Badge stamp: is the agent's branch on GitHub? A click opens it there. */
+export function remoteStamp(a: AgentSummary): HTMLElement | null {
+  const g = a.git
+  if (!g?.branch) return null
+  const sync = branchView(a)?.sync
+  if (!g.upstream) return h('span', { class: 'ab-stamp', title: `${g.branch} ainda não foi enviado ao GitHub (sem push): só existe neste computador.` }, icon('laptop', 12), 'só neste computador')
+  const text = `${g.url ? 'GitHub' : g.upstream}${sync ? ` ${sync}` : ''}`
+  const n = (k: number) => `${k} ${k === 1 ? 'commit' : 'commits'}`
+  const title = [g.upstream, g.ahead ? `${n(g.ahead)} sem push` : '', g.behind ? `${n(g.behind)} lá que não ${g.behind === 1 ? 'está' : 'estão'} aqui` : ''].filter(Boolean).join('\n')
+  if (!g.url) return h('span', { class: 'ab-stamp', title }, icon('cloud', 12), text)
+  const url = g.url
+  return h('button', { class: 'ab-stamp', title: `${title}\nAbrir no GitHub`, onclick: () => void window.office.openExternal(url) }, icon('cloud', 12), text)
 }
 
 export function shortPath(p: string): string {

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename } from 'node:path'
 import type { McpServerStatus, SlashCommand } from '@anthropic-ai/claude-agent-sdk'
-import type { AgentStatus, AgentSummary, LogEntry } from '@shared/types'
+import type { AgentStatus, AgentSummary, GitBranch, LogEntry } from '@shared/types'
 import { lookFromSeed, toolDetail } from '@shared/describe'
 import { sessionIdForName } from '../peers'
 import { type Agent, type AgentInit, type BgTask } from './types'
@@ -57,6 +57,25 @@ export class AgentManager extends AgentDecisions {
   async commands(): Promise<SlashCommand[]> {
     const a = this.liveQueries()[0]
     return a ? a.query!.supportedCommands().catch(() => []) : []
+  }
+
+  // ---------- git branch (BranchWatch) ----------
+
+  /** The branch of the agent's folder, read by BranchWatch; sent to the window only when it changed. */
+  setGit(agentId: string, git: GitBranch | undefined): void {
+    const agent = this.agents.get(agentId)
+    if (!agent || JSON.stringify(agent.summary.git) === JSON.stringify(git)) return
+    agent.summary.git = git
+    this.upsert(agent)
+  }
+
+  /** Where an older copy came from, guessed once (WorktreeInfo.from was not recorded then). */
+  setWorktreeFrom(agentId: string, from: string): void {
+    const agent = this.agents.get(agentId)
+    const wt = agent?.summary.worktree
+    if (!agent || !wt || wt.from) return
+    agent.summary.worktree = { ...wt, from }
+    this.upsert(agent)
   }
 
   private liveQueries(): Agent[] {

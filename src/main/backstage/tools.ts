@@ -211,6 +211,11 @@ export class ToolsDesk {
     return { mcp, skills, plugins: this.plugins(), live: live.length, usageSince: usage.since, reading: usage.reading }
   }
 
+  /** Names of the servers in the config files: a bot's CLI starts with the ones it was not given denied. */
+  configuredNames(): string[] {
+    return this.configuredMcp().map((c) => c.name)
+  }
+
   /** Servers in the config files, for when no CLI runs to ask: user, local (per floor) and project (.mcp.json). */
   private configuredMcp(): { name: string; scope: string }[] {
     const out: { name: string; scope: string }[] = [{ name: OFFICE_MCP, scope: 'sdk' }]

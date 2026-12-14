@@ -111,7 +111,7 @@ Entrega: criar um bot pela galeria, conversar com ele no Chat, ver a rodada com 
   - Escuta `agent:log`, `agent:upsert` (atividade), `permission:new`/`resolved`, `result:new`, `agent:removed` do agente do bot e atualiza o fio e `bot.runs` (custo pela diferença de `spentUsd`, como na rotina).
   - Resultado de bot: `ackResult` na hora, a não ser que `chat.deliverInOffice` esteja ligado.
   - Prompt: `manager.botPrompt = (summary) => botSystemPrompt(...)`, chamado em `startQuery` quando `summary.bot` existe.
-  - Conexões: com `apps` em lista, desliga no `init` os servidores que não estão nela (`toggleMcpServer`), nunca o `office`.
+  - Conexões: com `apps` em lista, o CLI do bot começa com os servidores conhecidos que não estão nela em `deniedMcpServers` (configuração só daquele processo), nunca o `office`. Não usar `toggleMcpServer`: o CLI grava o desligamento em `disabledMcpServers` do `.claude.json` da pasta, e ele vale para toda sessão ali (foi o que derrubava o Sentry do Vigia da API).
   - Saída por ociosidade: agente de bot parado há `chat.idleLeaveMin` sai do escritório (`fire` sem apagar a sessão); a próxima mensagem chama de volta.
   - Teto por dia do bot: soma do livro de custos daquele bot no dia; passou, a rodada não começa e o fio avisa.
   - Emite `bots` e `bot:item`.
