@@ -26,7 +26,7 @@ import {
 } from '@shared/types'
 import { cleanBotDraft, cleanRoutineDraft, type CleanBotDraft } from '../validate'
 import { cleanBotTriggerDraft } from './automation-validate'
-import { guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
+import { automationNeedsYes, guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
 import type { BotsApi } from './api'
 import type { BotToolSet } from './mcp'
 import type { BotTriggers } from './triggers'
@@ -213,6 +213,14 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
         : []
       return [`Função que passa a rodar sem pedir tudo: ${oneLine(after.role, 300)}`, ...autos.map((a) => `Automação que passa a rodar sem pedir tudo: ${a}`)]
     }
+    /**
+     * The card waits for the player, and meanwhile the bot (or its automations) may change, by
+     * another call of the agent too. The yes covers only the lines it showed: when the change,
+     * read again now, has a line that was not there, nothing is saved.
+     */
+    const stillCovered = (shown: string[], now: string[]) => {
+      if (now.some((r) => !shown.includes(r))) throw new Error('O bot mudou enquanto o cartão esperava a resposta, e o sim não cobre o que mudou. Nada mudou: peça de novo.')
+    }
 
     /** The draft fields the tool's arguments set; undefined ones stay as they are. */
     const patchOf = (a: BotFieldArgs): Partial<BotDraft> => {
@@ -398,8 +406,10 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             const after = check({ ...draftFromBot(before), ...patch })
             const reasons = [...powerChanges(power(before), power(after), safeFolders()), ...unguardedJobs(before, after, before.id)]
             await confirm('bot_update', `Posso mudar o bot ${before.name}?`, reasons, args as Record<string, unknown>)
-            // The bot may have changed (or gone) while the card waited: apply the patch to what it is now.
+            // The bot may have changed (or gone) while the card waited: apply the patch to what it is now, if the yes still covers it.
             const fresh = findBot(before.id)
+            const now = check({ ...draftFromBot(fresh), ...patch })
+            stillCovered(reasons, [...powerChanges(power(fresh), power(now), safeFolders()), ...unguardedJobs(fresh, now, fresh.id)])
             const bot = host.api.saveBot({ ...draftFromBot(fresh), ...patch })
             // Agendas named after the bot (the default name) follow the new name.
             if (bot.name !== before.name) for (const r of routinesOf(bot.id)) if (r.name === before.name) saveSchedule(bot, { name: clip(bot.name, ROUTINE_LIMITS.name) }, r)
@@ -423,6 +433,9 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             const after = check({ ...draftFromBot(src), id: undefined, ...patch, name: patch.name ?? clip(`${src.name} (cópia)`, BOT_LIMITS.name) })
             const reasons = [...powerChanges(power(src), power(after), safeFolders()), ...unguardedJobs(src, after, args.copy_automations ? src.id : undefined)]
             await confirm('bot_duplicate', `Posso copiar o bot ${src.name}?`, reasons, args as Record<string, unknown>)
+            const srcNow = findBot(src.id)
+            const afterNow = check({ ...draftFromBot(srcNow), id: undefined, ...patch, name: patch.name ?? clip(`${srcNow.name} (cópia)`, BOT_LIMITS.name) })
+            stillCovered(reasons, [...powerChanges(power(srcNow), power(afterNow), safeFolders()), ...unguardedJobs(srcNow, afterNow, args.copy_automations ? srcNow.id : undefined)])
             let copy = host.api.duplicateBot(src.id)
             if (Object.keys(patch).length) copy = host.api.saveBot({ ...draftFromBot(copy), ...patch })
             let copied = 0
@@ -488,8 +501,10 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             // Only this bot's own: an id from another bot would move that schedule, task and all, with no yes.
             const old = args.automation ? routinesOf(bot.id).find((r) => r.id === args.automation) : undefined
             if (args.automation && !old) throw new Error(`Não achei a agenda ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
-            if (args.task !== undefined && taskNeedsYes(bot, args.task, old?.prompt)) {
-              await confirm('bot_schedule_save', `Posso dar uma tarefa nova ao bot ${bot.name}?`, [`Tarefa de agenda para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(args.task, 300)}`], args as Record<string, unknown>)
+            const task = args.task ?? old?.prompt ?? ''
+            if (automationNeedsYes(bot, task, args.enabled ?? old?.enabled ?? true, old)) {
+              const title = old && !taskNeedsYes(bot, task, old.prompt) ? `Posso religar a agenda "${old.name}" de ${bot.name}?` : `Posso dar uma tarefa nova ao bot ${bot.name}?`
+              await confirm('bot_schedule_save', title, [`Tarefa de agenda para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(task, 300)}`], args as Record<string, unknown>)
             }
             const r = saveSchedule(findBot(bot.id), { ...args, schedule: args.schedule ? toSchedule(args.schedule) : undefined }, old)
             return `${old ? 'Agenda mudada' : 'Agenda ligada'} em ${bot.name}: ${scheduleLine(r)}.`
@@ -515,8 +530,9 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
         (args) =>
           run(async () => {
             const bot = findBot(args.bot)
-            const old = args.automation ? host.triggers.list().find((t) => t.id === args.automation) : undefined
-            if (args.automation && !old) throw new Error(`Não achei o evento ${args.automation}. Veja os ids com bot_get.`)
+            // Only this bot's own: an id from another bot would move that event, task and all.
+            const old = args.automation ? triggersOf(bot.id).find((t) => t.id === args.automation) : undefined
+            if (args.automation && !old) throw new Error(`Não achei o evento ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
             const kind = args.event ?? old?.kind
             if (!kind) throw new Error('Diga qual evento em event: ticket-created, ticket-moved, meeting-ata ou bot-done.')
             const prompt = args.task ?? old?.prompt ?? ''
@@ -542,8 +558,9 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               },
               { bots: host.bots(), projects: projects(), perHourDefault: { ...CHAT_DEFAULTS, ...host.settings().chat }.maxEventRunsPerHour },
             )
-            if (taskNeedsYes(bot, draft.prompt, old?.botId === bot.id ? old.prompt : undefined)) {
-              await confirm('bot_trigger_save', `Posso dar uma tarefa nova ao bot ${bot.name}?`, [`Tarefa de evento para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(draft.prompt, 300)}`], args as Record<string, unknown>)
+            if (automationNeedsYes(bot, draft.prompt, draft.enabled, old)) {
+              const title = old && !taskNeedsYes(bot, draft.prompt, old.prompt) ? `Posso religar o evento "${old.name}" de ${bot.name}?` : `Posso dar uma tarefa nova ao bot ${bot.name}?`
+              await confirm('bot_trigger_save', title, [`Tarefa de evento para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(draft.prompt, 300)}`], args as Record<string, unknown>)
             }
             const t = host.triggers.save(draft)
             return `${old ? 'Evento mudado' : 'Evento ligado'} em ${bot.name}: "${t.name}" (id ${t.id}) · ${eventLabel(t.kind, t.filter, other)} · ${t.enabled ? 'ligado' : 'pausado'} · até ${t.maxPerHour}/h.`

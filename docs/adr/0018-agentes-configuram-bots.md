@@ -28,6 +28,7 @@ O risco: um bot roda sozinho, no horário, na conta do Claude da pessoa. Um agen
 5. **Base da criação é a galeria.** Criar de um modelo com os ajustes do próprio modelo não pede nada: é o mesmo que clicar na galeria.
 6. **Cópias com automações pausadas.** Como em "Duplicar" das rotinas: duas cópias nunca começam a rodar juntas de surpresa. O agente retoma com `bot_automation_update`.
 7. **O sim não se divide em passos (revisão de 2026-12-14, beta.13).** Enquanto o bot pede tudo, o agente muda função e tarefas sem cartão. Por isso o cartão que faz o bot deixar de pedir tudo (em `bot_update` e `bot_duplicate`) mostra a função e a tarefa de cada automação que ele passa a rodar assim. Retomar uma automação com tarefa própria num bot que não pede tudo também espera o sim. `bot_schedule_save` só muda agenda do próprio bot: com o id de outro, ela mudava de dono, com a tarefa junto e sem pedir nada.
+8. **Religar e esperar também contam (segunda revisão, 2026-12-14, beta.14).** Religar uma automação com tarefa própria pelo salvar (`enabled: true` em `bot_schedule_save` ou `bot_trigger_save`) pede o sim como o `resume` (`automationNeedsYes`). `bot_trigger_save` também só muda evento do próprio bot. E o sim cobre só as linhas que o cartão mostrou: em `bot_update` e `bot_duplicate`, o bot é lido de novo depois da resposta, e se aparece uma linha que não estava no cartão (função ou tarefa mudada por outra chamada enquanto ele esperava), nada é salvo.
 
 ## Consequências
 
