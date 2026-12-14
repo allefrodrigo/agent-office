@@ -80,9 +80,24 @@ export function appAllowed(apps: 'all' | readonly string[], tool: string, input:
 }
 
 /**
- * A bot sees only the connections ticked in its profile. The manager turns the others off when
- * the CLI starts (toggleMcpServer); this hook closes the gap until then, covers its subagents
- * and the built-in resource tools, which name the server in their input.
+ * The servers a bot's CLI must not load: every known one that is not ticked in its profile,
+ * never the office's. They go in the CLI's deniedMcpServers setting at start, which lives only
+ * in that process. toggleMcpServer is no way to do it: the CLI saves the switch in .claude.json
+ * for the folder, so a bot with fewer connections turned them off for every session there.
+ * Nor allowedMcpServers: the CLI matches claude.ai connectors there by URL, not by name, so a
+ * ticked connector would be cut. The office's own server is an SDK one, which no list governs.
+ */
+export function deniedServers(apps: 'all' | readonly string[], known: Iterable<string>): { serverName: string }[] {
+  if (apps === 'all') return []
+  const out = new Set<string>()
+  for (const name of known) if (name && name !== 'office' && !apps.includes(name)) out.add(name)
+  return [...out].sort().map((serverName) => ({ serverName }))
+}
+
+/**
+ * A bot sees only the connections ticked in its profile. Its CLI starts with the others it
+ * knows of denied (deniedServers); this hook covers a server it did not know of yet, its
+ * subagents and the built-in resource tools, which name the server in their input.
  */
 export function appsHook(apps: () => 'all' | readonly string[]): HookCallbackMatcher[] {
   return [

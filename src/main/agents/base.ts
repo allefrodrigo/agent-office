@@ -26,6 +26,10 @@ export abstract class AgentBase extends EventEmitter {
   book?: CostBook
   /** Chat dos bots: prompt, guard, connections and results of the agents that run a bot. */
   botHooks?: BotHooks
+  /** MCP servers named in the config files (Bastidores reads them): a bot's CLI starts with the ones it was not given denied. */
+  configuredMcp?: () => string[]
+  /** MCP servers some CLI loaded since the office opened (claude.ai connectors and plugins are in no config file). */
+  protected seenMcp = new Set<string>()
   /**
    * Demo mode: plays office agents' runs instead of starting Claude Code, so hiring and
    * talking can be shown (and tested by keyboard, AO-38) without spending tokens.

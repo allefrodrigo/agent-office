@@ -8,7 +8,7 @@ import { findClaude } from '../claude-path'
 import { findSquad, memberAgents, orchestratorPrompt, teamGuard, type SquadDefinition } from '../squads'
 import { takeSnapshot } from '../git'
 import { SENSITIVE_KINDS } from '@shared/types'
-import { appsHook, cliMode, guardHook } from '../bots/guard'
+import { appsHook, cliMode, deniedServers, guardHook } from '../bots/guard'
 import { InputQueue, kTokens, toMs, WRITE_TOOLS, type Agent, type Prompt } from './types'
 import { AgentOffice } from './office'
 
@@ -107,6 +107,8 @@ export abstract class AgentSdk extends AgentOffice {
     const botGuard = s.bot ? [...appsHook(() => bot?.apps(s) ?? 'all'), ...guardHook(() => bot?.askBefore(s) ?? SENSITIVE_KINDS)] : []
     const hooks = [...(squad ? teamGuard(squad) : []), ...botGuard]
     const botText = bot?.prompt(s)
+    // Chat dos bots: the connections not ticked never load in this CLI, and nothing is saved for the folder.
+    const denied = s.bot ? deniedServers(bot?.apps(s) ?? [], [...(this.configuredMcp?.() ?? []), ...this.seenMcp]) : []
 
     const q = query({
       prompt: input,
@@ -141,6 +143,7 @@ export abstract class AgentSdk extends AgentOffice {
         ...(squad ? { agents: memberAgents(squad) } : {}),
         ...(hooks.length ? { hooks: { PreToolUse: hooks } } : {}),
         ...(this.officeTools ? { mcpServers: { office: this.officeTools(s) } } : {}),
+        ...(denied.length ? { settings: { deniedMcpServers: denied } } : {}),
         // Lets the terminal bridge ignore hook events coming from office-managed sessions.
         env: {
           ...accountEnv(account),
@@ -203,6 +206,7 @@ export abstract class AgentSdk extends AgentOffice {
         if (msg.subtype === 'init') {
           agent.summary.model = msg.model
           agent.init = { skills: msg.skills ?? [], plugins: msg.plugins ?? [], mcp: msg.mcp_servers ?? [] }
+          for (const server of agent.init.mcp) this.seenMcp.add(server.name)
           this.applyMcpOff(agent)
           if (agent.summary.status === 'starting') this.setStatus(agent, 'working', 'Lendo a tarefa')
         } else if (msg.subtype === 'status' && msg.status === 'compacting') {

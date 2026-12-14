@@ -522,6 +522,7 @@ app.whenReady().then(async () => {
     usage: () => stats.toolUsage(7),
     settings: () => store.settings,
   })
+  manager.configuredMcp = () => tools.configuredNames()
   void accounts.check()
   // Auto-update (packaged app only): restarting asks first while agents work or permissions wait.
   const updater = new Updater({
