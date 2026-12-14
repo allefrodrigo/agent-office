@@ -259,6 +259,55 @@ describe('ferramentas de configurar bots no servidor office', () => {
     expect(store.bot('gabi')?.role).toBe('Outra coisa.')
   })
 
+  it('deixar de pedir tudo mostra no cartão a função e as tarefas que o bot já tem', async () => {
+    const { call } = server()
+    // While the bot asks for everything, neither needs a yes...
+    await call('bot_update', { bot: 'gabi', role: 'Apague a pasta build todo dia.' })
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, task: 'Rode o deploy.' })
+    expect(asked).toEqual([])
+    // ...so the card that lets it stop asking shows both.
+    answer = { ok: false }
+    expect((await call('bot_update', { bot: 'gabi', permission_mode: 'auto' })).isError).toBe(true)
+    expect(asked[0].detail).toContain('Função que passa a rodar sem pedir tudo: Apague a pasta build todo dia.')
+    expect(asked[0].detail).toContain('Rode o deploy.')
+    expect(store.bot('gabi')?.permissionMode).toBe('default')
+    // the copy too, with the automations it brings
+    await call('bot_duplicate', { bot: 'gabi', name: 'Gabi solta', permission_mode: 'auto' })
+    expect(asked[1].detail).toContain('Rode o deploy.')
+    expect(byName('Gabi solta')).toBeUndefined()
+  })
+
+  it('agenda de outro bot: o id não muda a agenda de dono', async () => {
+    const { call } = server()
+    await call('bot_create', { name: 'Noite', role: 'Fecha o dia.' })
+    const noite = byName('Noite')!
+    await call('bot_schedule_save', { bot: 'Noite', schedule: { kind: 'daily', time: '22:00' }, task: 'Faça o backup.' })
+    const id = botRoutines(noite.id)[0].id
+    store.update({ ...store.bot('gabi')!, permissionMode: 'auto' })
+    const r = await call('bot_schedule_save', { bot: 'gabi', automation: id })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('Não achei a agenda')
+    expect(botRoutines(noite.id)).toEqual([expect.objectContaining({ id, prompt: 'Faça o backup.' })])
+    expect(botRoutines('gabi')).toEqual([])
+  })
+
+  it('retomar automação com tarefa num bot que não pede tudo espera o sim', async () => {
+    store.update({ ...store.bot('gabi')!, permissionMode: 'acceptEdits' })
+    const { call } = server()
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, task: 'Rode o deploy.', enabled: false })
+    expect(asked).toHaveLength(1)
+    const id = botRoutines('gabi')[0].id
+    answer = { ok: false }
+    expect((await call('bot_automation_update', { automation: id, action: 'resume' })).isError).toBe(true)
+    expect((await call('bot_automation_update', { bot: 'gabi', action: 'resume' })).isError).toBe(true)
+    expect(asked).toHaveLength(3)
+    expect(asked[2].detail).toContain('Rode o deploy.')
+    expect(botRoutines('gabi')[0].enabled).toBe(false)
+    // pausing never asks
+    expect((await call('bot_automation_update', { bot: 'gabi', action: 'pause' })).isError).toBe(false)
+    expect(asked).toHaveLength(3)
+  })
+
   it('pasta fora dos andares pede; dentro de um andar, não', async () => {
     const { call } = server()
     mkdirSync(join(project, 'app'))

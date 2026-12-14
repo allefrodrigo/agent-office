@@ -26,7 +26,7 @@ import {
 } from '@shared/types'
 import { cleanBotDraft, cleanRoutineDraft, type CleanBotDraft } from '../validate'
 import { cleanBotTriggerDraft } from './automation-validate'
-import { MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
+import { guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
 import type { BotsApi } from './api'
 import type { BotToolSet } from './mcp'
 import type { BotTriggers } from './triggers'
@@ -198,6 +198,21 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
     const safeFolders = () => [...projects().map((p) => p.cwd), agent.cwd].filter(Boolean)
     const routinesOf = (botId: string) => host.routines.list().filter((r) => r.who.kind === 'bot' && r.who.botId === botId)
     const triggersOf = (botId: string) => host.triggers.list().filter((t) => t.botId === botId)
+    /**
+     * A bot that stops asking for everything runs the job and the tasks it already has without
+     * asking, and an agent may have written them while it still asked (no yes then). So the card
+     * that lets it stop asking shows them; `autosOf` is whose automations it gets.
+     */
+    const unguardedJobs = (before: Pick<Bot, 'permissionMode' | 'askBefore'>, after: Pick<Bot, 'permissionMode' | 'askBefore' | 'role'>, autosOf?: string) => {
+      if (!guarded(before) || guarded(after)) return []
+      const autos = autosOf
+        ? [
+            ...routinesOf(autosOf).map((r) => `"${r.name}"${r.enabled ? '' : ' (pausada)'}: ${r.prompt.trim() ? oneLine(r.prompt, 300) : 'a função do bot'}`),
+            ...triggersOf(autosOf).map((t) => `"${t.name}"${t.enabled ? '' : ' (pausado)'}: ${oneLine(t.prompt, 300)}`),
+          ]
+        : []
+      return [`Função que passa a rodar sem pedir tudo: ${oneLine(after.role, 300)}`, ...autos.map((a) => `Automação que passa a rodar sem pedir tudo: ${a}`)]
+    }
 
     /** The draft fields the tool's arguments set; undefined ones stay as they are. */
     const patchOf = (a: BotFieldArgs): Partial<BotDraft> => {
@@ -381,7 +396,8 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             const patch = patchOf(args)
             if (!Object.keys(patch).length) throw new Error('Nada para mudar: mande ao menos um campo (name, role, floor…).')
             const after = check({ ...draftFromBot(before), ...patch })
-            await confirm('bot_update', `Posso mudar o bot ${before.name}?`, powerChanges(power(before), power(after), safeFolders()), args as Record<string, unknown>)
+            const reasons = [...powerChanges(power(before), power(after), safeFolders()), ...unguardedJobs(before, after, before.id)]
+            await confirm('bot_update', `Posso mudar o bot ${before.name}?`, reasons, args as Record<string, unknown>)
             // The bot may have changed (or gone) while the card waited: apply the patch to what it is now.
             const fresh = findBot(before.id)
             const bot = host.api.saveBot({ ...draftFromBot(fresh), ...patch })
@@ -405,7 +421,8 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             const src = findBot(args.bot)
             const patch = patchOf(args)
             const after = check({ ...draftFromBot(src), id: undefined, ...patch, name: patch.name ?? clip(`${src.name} (cópia)`, BOT_LIMITS.name) })
-            await confirm('bot_duplicate', `Posso copiar o bot ${src.name}?`, powerChanges(power(src), power(after), safeFolders()), args as Record<string, unknown>)
+            const reasons = [...powerChanges(power(src), power(after), safeFolders()), ...unguardedJobs(src, after, args.copy_automations ? src.id : undefined)]
+            await confirm('bot_duplicate', `Posso copiar o bot ${src.name}?`, reasons, args as Record<string, unknown>)
             let copy = host.api.duplicateBot(src.id)
             if (Object.keys(patch).length) copy = host.api.saveBot({ ...draftFromBot(copy), ...patch })
             let copied = 0
@@ -468,8 +485,9 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
         (args) =>
           run(async () => {
             const bot = findBot(args.bot)
-            const old = args.automation ? host.routines.list().find((r) => r.id === args.automation && r.who.kind === 'bot') : undefined
-            if (args.automation && !old) throw new Error(`Não achei a agenda ${args.automation}. Veja os ids com bot_get.`)
+            // Only this bot's own: an id from another bot would move that schedule, task and all, with no yes.
+            const old = args.automation ? routinesOf(bot.id).find((r) => r.id === args.automation) : undefined
+            if (args.automation && !old) throw new Error(`Não achei a agenda ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
             if (args.task !== undefined && taskNeedsYes(bot, args.task, old?.prompt)) {
               await confirm('bot_schedule_save', `Posso dar uma tarefa nova ao bot ${bot.name}?`, [`Tarefa de agenda para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(args.task, 300)}`], args as Record<string, unknown>)
             }
@@ -546,6 +564,11 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               if (!args.bot) throw new Error('Diga qual automação (automation) ou de qual bot (bot).')
               if (args.action === 'delete') throw new Error('Para apagar, diga qual automação pelo id (bot_get mostra).')
               const bot = findBot(args.bot)
+              if (on && !guarded(bot)) {
+                const tasks = [...routinesOf(bot.id).filter((r) => !r.enabled), ...triggersOf(bot.id).filter((t) => !t.enabled)].filter((a) => a.prompt.trim())
+                const lines = tasks.map((a) => `Tarefa para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: "${a.name}": ${oneLine(a.prompt, 300)}`)
+                await confirm('bot_automation_update', `Posso retomar as automações de ${bot.name}?`, lines, args as Record<string, unknown>)
+              }
               const n = host.routines.setEnabledForBot(bot.id, on) + host.triggers.setEnabledForBot(bot.id, on)
               return n ? `${on ? 'Retomei' : 'Pausei'} ${n} automaç${n > 1 ? 'ões' : 'ão'} de ${bot.name}.` : `Nada a ${on ? 'retomar' : 'pausar'} em ${bot.name}.`
             }
@@ -560,6 +583,12 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               if (r) host.routines.remove(r.id)
               else host.triggers.remove(t!.id)
               return `Apaguei a automação "${name}" de ${botName}.`
+            }
+            // Resuming starts a task running on its own: on a bot that does not ask for everything, it waits for a yes.
+            const owner = host.bots().find((b) => b.id === botId)
+            const task = (r?.prompt ?? t!.prompt).trim()
+            if (on && !(r?.enabled ?? t!.enabled) && owner && !guarded(owner) && task) {
+              await confirm('bot_automation_update', `Posso retomar a automação "${name}" de ${botName}?`, [`Tarefa para um bot em "${MODE_LABEL[owner.permissionMode]}" que não pede tudo: ${oneLine(task, 300)}`], args as Record<string, unknown>)
             }
             if (r) {
               const x = host.routines.setEnabled(r.id, on)

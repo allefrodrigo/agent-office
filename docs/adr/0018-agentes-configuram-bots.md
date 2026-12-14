@@ -27,6 +27,7 @@ O risco: um bot roda sozinho, no horário, na conta do Claude da pessoa. Um agen
 4. **A ferramenta pede, não o `canUseTool`.** As ferramentas do `office` passam sem cartão (`askPlayer`), e um agente em "Automático" nem chega ao `canUseTool`. Por isso a própria ferramenta chama `manager.requestDecision` e espera a resposta. O cartão não oferece "Sempre permitir". Um "Não" deixa tudo como estava.
 5. **Base da criação é a galeria.** Criar de um modelo com os ajustes do próprio modelo não pede nada: é o mesmo que clicar na galeria.
 6. **Cópias com automações pausadas.** Como em "Duplicar" das rotinas: duas cópias nunca começam a rodar juntas de surpresa. O agente retoma com `bot_automation_update`.
+7. **O sim não se divide em passos (revisão de 2026-12-14, beta.13).** Enquanto o bot pede tudo, o agente muda função e tarefas sem cartão. Por isso o cartão que faz o bot deixar de pedir tudo (em `bot_update` e `bot_duplicate`) mostra a função e a tarefa de cada automação que ele passa a rodar assim. Retomar uma automação com tarefa própria num bot que não pede tudo também espera o sim. `bot_schedule_save` só muda agenda do próprio bot: com o id de outro, ela mudava de dono, com a tarefa junto e sem pedir nada.
 
 ## Consequências
 
