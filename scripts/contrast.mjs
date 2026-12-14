@@ -182,6 +182,25 @@ Object.assign(BG, {
   'chat: conexão': stack(CHAT, css('.ch-conn-row')),
 })
 
+// Navegação da beta.15: pastas dos andares, atalhos, Novidades, faixa de rodadas, resumo e "Ir para…".
+const INBOX_CARD = stack(CHAT, css('.ch-inbox-card'))
+const TABS = stack(CHAT, css('.ch-inbox-tabs'))
+const PALETTE = stack(CHAT, css('.ch-palette'))
+Object.assign(BG, {
+  'chat: atalho atual': stack(SIDE, css(".ch-shortcut[aria-current='true']")),
+  'chat: pasta + hover': stack(SIDE, css('.ch-folder-btn:hover')),
+  'chat: Ir para': stack(SIDE, css('.ch-goto')),
+  'chat: novidade': INBOX_CARD,
+  'chat: novidade + hover': stack(CHAT, css('.ch-inbox-card:hover')),
+  'chat: abas': TABS,
+  'chat: aba ligada': stack(TABS, css(".ch-inbox-tab[aria-pressed='true']")),
+  'chat: faixa de rodadas': stack(CHAT, css('.ch-runs')),
+  'chat: resumo': stack(CHAT, css('.ch-inspector')),
+  'chat: resumo + rodada': stack(CHAT, css('.ch-inspector'), css('.ch-insp-run')),
+  'chat: paleta': PALETTE,
+  'chat: paleta + escolhida': stack(PALETTE, css(".ch-pal-opt[aria-selected='true']")),
+})
+
 // Sala de CRM (CR-04): fundos opacos. O mais claro de cada lugar é o pior caso (hover, linha atual).
 const CRM = css('.crm-screen')
 const CRM_TOP = css('.crm-top')
@@ -307,7 +326,18 @@ const PAIRS = [
   ['Botão Chat: não lidas', '.chat-launch-badge', ['.chat-launch-badge', 'card']],
   // Chat dos bots, a lateral: o pior caso é a linha escolhida, o fundo mais claro
   ['Chat: título', '.ch-title', 'chat: lateral'],
-  ['Chat: busca (dica)', '.ch-side-search::placeholder', ['.ch-side-search', 'chat: lateral']],
+  ['Chat: Ir para…', '.ch-goto', 'chat: Ir para'],
+  ['Chat: tecla', '.ch-kbd', ['.ch-kbd', 'chat: Ir para']],
+  ['Chat: atalho', '.ch-shortcut', 'chat: lateral + hover'],
+  ['Chat: atalho atual', ".ch-shortcut[aria-current='true']", 'chat: atalho atual'],
+  ['Chat: contagem', '.ch-count', ['.ch-count', 'chat: lateral']],
+  ['Chat: contagem de novidades', '.ch-count.c-all', ['.ch-count.c-all', 'chat: lateral']],
+  ['Chat: contagem esperando', '.ch-count.c-waiting', ['.ch-count.c-waiting', 'chat: lateral']],
+  ['Chat: contagem rodando', '.ch-count.c-running', ['.ch-count.c-running', 'chat: lateral']],
+  ['Chat: andar', '.ch-folder-btn', 'chat: pasta + hover'],
+  ['Chat: contagem do andar', '.ch-folder-count', 'chat: pasta + hover'],
+  ['Chat: Bots e Canais', '.ch-sub-btn', 'chat: lateral'],
+  ['Chat: pasta vazia', '.ch-folder-empty', 'chat: lateral'],
   ['Chat: grupo', '.ch-group-title', 'chat: lateral'],
   ['Chat: grupo vazio', '.ch-group-empty', 'chat: lateral'],
   ['Chat: nome do bot', '.ch-row-btn', 'chat: lateral + atual'],
@@ -322,7 +352,6 @@ const PAIRS = [
   ['Chat: não lidas', '.ch-unread', ['.ch-unread', 'chat: lateral']],
   ['Chat: ⋯ da linha', '.ch-row-more', ['.ch-row-more', 'chat: lateral + hover']],
   ['Chat: mostrar escondidos', '.ch-show-hidden', 'chat: lateral'],
-  ['Chat: achado na busca', '.ch-hit-text', 'chat: lateral + hover'],
   ['Chat: rodapé', '.ch-foot-btn', 'chat: lateral'],
   ['Chat: rodapé (em breve)', '.ch-foot-btn small', 'chat: lateral'],
   ['Chat: novo bot', '.ch-foot-btn.ch-new', 'chat: lateral + hover'],
@@ -360,6 +389,34 @@ const PAIRS = [
   ['Chat: busca no fio', '.ch-search-count', ['.ch-search-bar', 'chat: fio']],
   ['Chat: nova mensagem ↓', '.ch-newpill', ['.ch-newpill', 'chat: fio']],
   ['Chat: link', '.ch-link', 'chat: cartão'],
+  // a faixa de rodadas, Novidades, o resumo do bot e "Ir para…"
+  ['Chat: faixa de rodadas', '.ch-runs-title', 'chat: faixa de rodadas'],
+  ['Chat: faixa (resumo)', '.ch-runs-sum', 'chat: faixa de rodadas'],
+  ['Chat: aba', '.ch-inbox-tab', 'chat: abas'],
+  ['Chat: aba ligada', ".ch-inbox-tab[aria-pressed='true']", 'chat: aba ligada'],
+  ['Chat: aba (esperando)', '.tab-waiting .ch-inbox-count', ['.ch-inbox-count', 'chat: abas']],
+  ['Chat: aba (rodando)', '.tab-running .ch-inbox-count', ['.ch-inbox-count', 'chat: abas']],
+  ['Chat: aba (com erro)', '.tab-failed .ch-inbox-count', ['.ch-inbox-count', 'chat: abas']],
+  ['Chat: filtro de andar', '.ch-inbox-floor', 'chat: fio'],
+  ['Chat: ficha do andar', '.ch-floor-chip', 'chat: novidade + hover'],
+  ['Chat: novidade (relatório)', '.ch-inbox-report', 'chat: novidade + hover'],
+  ['Chat: novidade (linha)', '.ch-inbox-line', 'chat: novidade + hover'],
+  ['Chat: novidade (linha apagada)', '.ch-inbox-line.dim', 'chat: novidade + hover'],
+  ['Chat: novidade (hora)', '.ch-inbox-time', 'chat: novidade + hover'],
+  ['Chat: novidade (hora, não lida)', '.ch-inbox-card.unread .ch-inbox-time', 'chat: novidade + hover'],
+  ['Chat: novidade (rodapé)', '.ch-inbox-foot', 'chat: novidade + hover'],
+  ['Chat: novidade (esperando)', '.chat-screen .tone-wait', ['.ch-state-chip', 'chat: novidade + hover']],
+  ['Chat: novidade (trabalhando)', '.chat-screen .tone-work', ['.ch-state-chip', 'chat: novidade + hover']],
+  ['Chat: novidade (falhou)', '.chat-screen .tone-fail', ['.ch-state-chip', 'chat: novidade + hover']],
+  ['Chat: novidade vazia', '.ch-inbox-empty', 'chat: fio'],
+  ['Chat: resumo (frase)', '.ch-insp-tagline', 'chat: resumo'],
+  ['Chat: resumo (rótulo)', '.ch-insp-fact dt', 'chat: resumo'],
+  ['Chat: resumo (última rodada)', '.ch-insp-run small', 'chat: resumo + rodada'],
+  ['Chat: Ir para (dica)', '.ch-pal-input::placeholder', 'chat: paleta'],
+  ['Chat: Ir para (grupo)', '.ch-pal-group', 'chat: paleta'],
+  ['Chat: Ir para (linha)', '.ch-pal-sub', 'chat: paleta + escolhida'],
+  ['Chat: Ir para (vazio)', '.ch-pal-empty', 'chat: paleta'],
+  ['Chat: Ir para (rodapé)', '.ch-pal-foot', 'chat: paleta'],
   // pedidos: aprovação, pergunta e plano
   ['Chat: pedido (título)', '.ch-card-head', 'chat: cartão'],
   ['Chat: pedido sensível', '.ch-card.sensitive .ch-card-head', 'chat: cartão'],
