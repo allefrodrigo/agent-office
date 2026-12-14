@@ -180,6 +180,13 @@ describe('botSystemPrompt', () => {
     expect(botSystemPrompt({ ...bot, askBefore: [] }, '', 'Loja')).toMatch(/No action kind is held/)
   })
 
+  it('tells the bot that inline interpreter code always stops, and to read JSON with jq or Read', () => {
+    const p = botSystemPrompt(bot, '', 'Loja')
+    expect(p).toMatch(/python -c, node -e/)
+    expect(p).toMatch(/use jq or the Read tool/)
+    expect(botSystemPrompt({ ...bot, askBefore: [] }, '', 'Loja')).not.toMatch(/use jq/)
+  })
+
   it('stays within ~1,500 tokens beyond the role and the memory', () => {
     const p = botSystemPrompt({ ...bot, role: '' }, '', 'Loja')
     expect(p.length).toBeLessThan(6000)

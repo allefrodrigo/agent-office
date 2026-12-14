@@ -914,3 +914,66 @@ describe('sensitiveKind: interpretadores e scripts', () => {
     }
   })
 })
+
+// Uso real (nov/2026): 33 de 145 pedidos dos bots eram buscas do Sentry com `query: "is:unresolved"`.
+describe('sensitiveKind: filtro de busca em `query` não é SQL', () => {
+  const sentry = { organizationSlug: 'acme-fi', projectSlugOrId: 'acme-api', sort: 'date', limit: 50 }
+  const passes: (readonly [string, Record<string, unknown>])[] = [
+    ['mcp__sentry__search_issues', { ...sentry, query: 'is:unresolved', period: '24h' }],
+    ['mcp__sentry__search_issues', { ...sentry, query: 'is:unresolved', period: '7d' }],
+    ['mcp__sentry__search_issue_events', { organizationSlug: 'acme-fi', issueId: 'ACME-API-E', period: '90d', query: 'timestamp:>=2026-11-25T00:00:00' }],
+    ['mcp__sentry__search_issues', { query: 'is:unresolved level:error lastSeen:-24h !has:assignee' }],
+    ['mcp__sentry__search_issues', { naturalLanguageQuery: 'user.email:ana@x.com url:/api/ocr-cupom/extrair' }],
+    ['mcp__tracker__list_issues', { queries: ['is:unresolved', 'assigned:me'] }],
+  ]
+  for (const [tool, input] of passes) {
+    it(`passa: ${tool} ${JSON.stringify(input).slice(0, 90)}`, () => {
+      expect(sensitiveKinds(tool, input)).toEqual([])
+    })
+  }
+
+  const asksAll: (readonly [string, Record<string, unknown>])[] = [
+    // texto livre continua pedindo: só termos campo:valor passam
+    ['mcp__sentry__search_issues', { naturalLanguageQuery: 'unresolved errors from the last 24 hours' }],
+    ['mcp__sentry__search_issues', { query: 'is:unresolved TypeError no checkout' }],
+    // um verbo SQL em qualquer lugar, no campo ou no valor
+    ['mcp__db__find', { query: 'x:SHUTDOWN' }],
+    ['mcp__db__find', { query: 'x:reconfigure' }],
+    ['mcp__db__find', { query: 'x:DROP y:TABLE z:users' }],
+    ['mcp__db__find', { query: 'drop:users' }],
+    ['mcp__db__find', { query: 'a:b_drop_c' }],
+    ['mcp__db__find', { query: 'a:pg_sleep' }],
+    ['mcp__db__find', { query: 'id:1 x:xp_cmdshell' }],
+    // segunda instrução, comentário, aspas, parênteses, expansão
+    ['mcp__db__find', { query: 'a:b; DROP TABLE t' }],
+    ['mcp__db__find', { query: 'a:b;x:c' }],
+    ['mcp__db__find', { query: 'is:unresolved -- x' }],
+    ['mcp__db__find', { query: 'id:1 a:/*x*/' }],
+    ['mcp__db__find', { query: "is:unresolved' OR 1=1" }],
+    ['mcp__db__find', { query: 'is:(a,b)' }],
+    ['mcp__db__find', { query: 'is:$(id)' }],
+    ['mcp__db__find', { query: 'is:`id`' }],
+    ['mcp__db__find', { query: 'is:unresolved\u00a0x' }],
+    ['mcp__db__find', { query: 'is:unresolved\u200bx' }],
+    ['mcp__db__find', { query: Array.from({ length: 21 }, (_, i) => `f${i}:v`).join(' ') }],
+    // só numa ferramenta que lê pelo nome e recebe o texto em `query`
+    ['mcp__postgres__query', { query: 'is:unresolved' }],
+    ['mcp__postgres__query', { sql: 'is:unresolved' }],
+    ['mcp__db__search_sql', { query: 'is:unresolved' }],
+    ['mcp__db__find', { query: 'is:unresolved', statement: 'a:b' }],
+    ['mcp__db__find', { query: 'roadmap', sql: 'is:unresolved' }],
+    ['mcp__db__find', { execute: 'is:unresolved' }],
+    ['mcp__db__run_query', { query: 'is:unresolved' }],
+    ['mcp__supabase__execute_sql', { query: 'is:unresolved' }],
+    ['mcp__sentry__update_issue', { query: 'is:unresolved' }],
+  ]
+  for (const [tool, input] of asksAll) {
+    it(`pede tudo: ${tool} ${JSON.stringify(input).slice(0, 90)}`, () => {
+      expect(sensitiveKinds(tool, input)).toHaveLength(5)
+    })
+  }
+
+  it('o nome ainda conta: uma busca que também apaga pede', () => {
+    expect(sensitiveKinds('mcp__sentry__search_and_delete_issues', { query: 'is:unresolved' })).toEqual(['delete'])
+  })
+})

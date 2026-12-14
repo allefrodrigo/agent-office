@@ -243,7 +243,8 @@ export function botSystemPrompt(bot: Pick<Bot, 'name' | 'role' | 'askBefore'>, m
   const guard = kinds.length
     ? 'Before these actions the office stops and asks the user, whatever the permission mode, and waits for a yes:\n' +
       kinds.map((k) => `- ${SENSITIVE_LABEL[k]}: ${GUARD_TEXT[k]}`).join('\n') +
-      '\nNever try to get around it (another tool, a script, an alias, an encoded command). When the user says no, accept it, say what you would need and stop.'
+      '\nNever try to get around it (another tool, a script, an alias, an encoded command). When the user says no, accept it, say what you would need and stop.' +
+      '\nThe office also stops any call it cannot read to the end, and code passed inline to an interpreter always is one (python -c, node -e, a heredoc, a pipe into python). To read or filter a JSON file, use jq or the Read tool.'
     : 'No action kind is held for a yes beyond your permission mode. Still, ask the user in the thread before anything that cannot be undone.'
   const mem = memory.trim()
   return [
