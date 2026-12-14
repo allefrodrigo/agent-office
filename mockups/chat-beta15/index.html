@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat dos bots · 10 variações para a beta.15</title>
+<style>
+  :root {
+    --bg: #111113;
+    --card: #1a1a1e;
+    --line: rgba(255, 255, 255, 0.08);
+    --line-strong: rgba(255, 255, 255, 0.16);
+    --text: #eceaf6;
+    --muted: #9a98ad;
+    --accent: #d97757;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  }
+  header {
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: 40px 32px 8px;
+  }
+  h1 { margin: 0 0 6px; font-size: 26px; font-weight: 650; letter-spacing: -0.01em; }
+  .sub { margin: 0; color: var(--muted); max-width: 900px; }
+  .sub strong { color: var(--text); font-weight: 600; }
+  .favs {
+    margin: 18px 0 0;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .favs b { color: var(--text); font-weight: 600; }
+  .favs button {
+    border: 1px solid var(--line-strong);
+    background: transparent;
+    color: var(--text);
+    border-radius: 6px;
+    padding: 3px 10px;
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .favs button:hover { border-color: var(--accent); }
+  main {
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: 24px 32px 64px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr));
+    gap: 28px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .card.fav { border-color: var(--accent); }
+  .shot {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    background: #0c0c0e;
+    border: 0;
+    padding: 0;
+    cursor: zoom-in;
+    position: relative;
+  }
+  .shot img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shot .missing {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .info { padding: 14px 18px 18px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 12px; align-items: start; }
+  .num {
+    grid-row: span 2;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: rgba(217, 119, 87, 0.14);
+    color: var(--accent);
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .info h2 { margin: 0; font-size: 16px; font-weight: 620; }
+  .info p { margin: 0; color: var(--muted); font-size: 14px; grid-column: 2 / 4; }
+  .star {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+  }
+  .star:hover, .card.fav .star { color: var(--accent); }
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(5, 5, 7, 0.94);
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    z-index: 10;
+  }
+  .lightbox.open { display: flex; }
+  .lightbox img { max-width: 100%; max-height: calc(100vh - 120px); border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
+  .lightbox .cap { color: var(--text); font-size: 15px; text-align: center; max-width: 900px; }
+  .lightbox .cap span { color: var(--muted); }
+  .lightbox .nav {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    border: 1px solid var(--line-strong);
+    background: rgba(26, 26, 30, 0.8);
+    color: var(--text);
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-size: 20px;
+    cursor: pointer;
+  }
+  .lightbox .prev { left: 20px; }
+  .lightbox .next { right: 20px; }
+  .lightbox .close { position: absolute; top: 18px; right: 22px; border: 0; background: transparent; color: var(--muted); font-size: 28px; cursor: pointer; }
+  .lightbox .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Chat dos bots · 10 variações para a beta.15</h1>
+  <p class="sub"><strong>Pedido de todas:</strong> sem o seletor de andar. Os andares viram pastas na barra lateral, com os bots e canais de cada um dentro. Cada variação testa outra ideia para o resto do Chat. Imagens geradas no Codex em 14/12/2026, com dados inventados.</p>
+  <div class="favs">Favoritas: <b id="favList">nenhuma</b> <button id="copyFavs" type="button">Copiar</button></div>
+</header>
+<main id="grid"></main>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Variação ampliada">
+  <button class="close" type="button" aria-label="Fechar">×</button>
+  <button class="nav prev" type="button" aria-label="Anterior">‹</button>
+  <img id="lbImg" alt="">
+  <div class="cap" id="lbCap"></div>
+  <div class="hint">← → para navegar · Esc fecha</div>
+  <button class="nav next" type="button" aria-label="Próxima">›</button>
+</div>
+
+<script>
+  const VARIACOES = [
+    { n: 1, titulo: 'Árvore clássica', img: 'img/01-arvore-classica.jpg', ideia: 'Pastas de andar como no Finder: seta, ícone de pasta, guias de recuo e contador de não lidas. O resto do Chat muda pouco.' },
+    { n: 2, titulo: 'Seções por andar', img: 'img/02-secoes-slack.jpg', ideia: 'Cada andar vira uma seção com "Bots" e "Canais" dentro. No topo, atalhos para Atividade, Menções e Rodando agora. Mensagens em linhas, sem balão.' },
+    { n: 3, titulo: 'Status ao vivo', img: 'img/03-status-ao-vivo.jpg', ideia: 'Ponto de status em cada bot (rodando, parado, erro) e a próxima rodada à direita. A pasta do andar resume "2 rodando". A rodada aparece como linha do tempo de passos.' },
+    { n: 4, titulo: 'Relatório como documento', img: 'img/04-relatorio-documento.jpg', ideia: 'O relatório do bot vira uma página limpa, sem balão: título, blocos de números e seções. Uma faixa mostra as últimas 7 rodadas como quadradinhos de status.' },
+    { n: 5, titulo: 'Três colunas com painel do bot', img: 'img/05-tres-colunas.jpg', ideia: 'Barra de pastas, conversa e um painel à direita com agenda, próxima rodada, modelo, conexões, gasto de hoje e os botões Rodar agora e Pausar.' },
+    { n: 6, titulo: 'Denso, com paleta de comandos', img: 'img/06-compacto-paleta.jpg', ideia: 'Lista compacta de uma linha por bot, avatares pequenos e atalhos de teclado. Uma paleta ⌘K aberta busca bots e canais de todos os andares.' },
+    { n: 7, titulo: 'Fixados e cor por andar', img: 'img/07-fixados-cores.jpg', ideia: 'No topo, uma seção Fixados com bots de andares diferentes, cada um com a etiqueta do andar. Cada pasta de andar tem sua cor e um ícone próprio.' },
+    { n: 8, titulo: 'Cartões de rodada', img: 'img/08-cartoes-de-rodada.jpg', ideia: 'Cada rodada agendada é um cartão que abre e fecha: gatilho, status, duração e custo no cabeçalho. Rodadas antigas ficam numa linha. Atalhos acima do campo de mensagem.' },
+    { n: 9, titulo: 'Tema claro', img: 'img/09-tema-claro.jpg', ideia: 'O mesmo desenho de pastas num tema claro e quente, para comparar com o escuro.' },
+    { n: 10, titulo: 'Caixa de entrada', img: 'img/10-caixa-de-entrada.jpg', ideia: 'Abas Tudo, Não lidas e Com erro no topo da barra. A área principal mostra as novidades de todos os bots de todos os andares, para triar e abrir.' },
+  ]
+
+  const KEY = 'chat-beta15-favoritas'
+  const favs = new Set(JSON.parse(localStorage.getItem(KEY) || '[]'))
+  const grid = document.getElementById('grid')
+  const favList = document.getElementById('favList')
+
+  function showFavs() {
+    const list = [...favs].sort((a, b) => a - b)
+    favList.textContent = list.length ? list.map((n) => `${n} (${VARIACOES[n - 1].titulo})`).join(', ') : 'nenhuma'
+    localStorage.setItem(KEY, JSON.stringify(list))
+  }
+
+  VARIACOES.forEach((v, i) => {
+    const card = document.createElement('article')
+    card.className = 'card' + (favs.has(v.n) ? ' fav' : '')
+    const shot = document.createElement('button')
+    shot.className = 'shot'
+    shot.type = 'button'
+    shot.setAttribute('aria-label', `Ampliar a variação ${v.n}: ${v.titulo}`)
+    const img = document.createElement('img')
+    img.src = v.img
+    img.alt = `Variação ${v.n}: ${v.titulo}`
+    img.loading = 'lazy'
+    img.onerror = () => {
+      img.remove()
+      const miss = document.createElement('div')
+      miss.className = 'missing'
+      miss.textContent = 'O Codex ainda não gerou esta imagem.'
+      shot.append(miss)
+    }
+    shot.append(img)
+    shot.addEventListener('click', () => open(i))
+    const info = document.createElement('div')
+    info.className = 'info'
+    const num = document.createElement('div')
+    num.className = 'num'
+    num.textContent = v.n
+    const h2 = document.createElement('h2')
+    h2.textContent = v.titulo
+    const star = document.createElement('button')
+    star.className = 'star'
+    star.type = 'button'
+    star.textContent = '★'
+    star.title = 'Marcar como favorita'
+    star.addEventListener('click', () => {
+      if (favs.has(v.n)) favs.delete(v.n)
+      else favs.add(v.n)
+      card.classList.toggle('fav', favs.has(v.n))
+      showFavs()
+    })
+    const p = document.createElement('p')
+    p.textContent = v.ideia
+    info.append(num, h2, star, p)
+    card.append(shot, info)
+    grid.append(card)
+  })
+  showFavs()
+
+  document.getElementById('copyFavs').addEventListener('click', () => {
+    const text = `Favoritas do Chat (beta.15): ${favList.textContent}`
+    navigator.clipboard?.writeText(text)
+  })
+
+  const lb = document.getElementById('lightbox')
+  const lbImg = document.getElementById('lbImg')
+  const lbCap = document.getElementById('lbCap')
+  let at = 0
+  function open(i) {
+    at = (i + VARIACOES.length) % VARIACOES.length
+    const v = VARIACOES[at]
+    lbImg.src = v.img
+    lbImg.alt = `Variação ${v.n}: ${v.titulo}`
+    lbCap.innerHTML = ''
+    const b = document.createElement('b')
+    b.textContent = `${v.n}. ${v.titulo}`
+    const s = document.createElement('span')
+    s.textContent = ` · ${v.ideia}`
+    lbCap.append(b, s)
+    lb.classList.add('open')
+  }
+  const close = () => lb.classList.remove('open')
+  lb.querySelector('.close').addEventListener('click', close)
+  lb.querySelector('.prev').addEventListener('click', () => open(at - 1))
+  lb.querySelector('.next').addEventListener('click', () => open(at + 1))
+  lb.addEventListener('click', (e) => { if (e.target === lb) close() })
+  document.addEventListener('keydown', (e) => {
+    if (!lb.classList.contains('open')) return
+    if (e.key === 'Escape') close()
+    if (e.key === 'ArrowLeft') open(at - 1)
+    if (e.key === 'ArrowRight') open(at + 1)
+  })
+</script>
+</body>
+</html>
