@@ -9,7 +9,7 @@ import { osText } from '../os-text'
 import { portrait } from '../portrait'
 import { saveAgentAsTemplate } from '../templates'
 import { adviceBanner, warnTokens } from './economy'
-import { BADGE_OPEN_KEY, branchChip, helpersChip, modelLabel, shortPath } from './helpers'
+import { BADGE_OPEN_KEY, branchChip, helpersChip, modelLabel, remoteStamp, shortPath } from './helpers'
 import { PanelSearch } from './search'
 
 /** The agent badge: photo with the memory ring, details, memory menu and the rarer actions. */
@@ -208,7 +208,8 @@ export abstract class PanelHead extends PanelSearch {
         'div',
         { class: 'ab-stamps' },
         h('button', { class: 'ab-stamp', title: `${a.cwd}\n${osText(this.state.platform).revealTitle}`, onclick: () => window.office.revealPath(a.cwd) }, icon('folder', 12), shortPath(a.cwd)),
-        a.worktree ? h('button', { class: 'ab-stamp', title: `Cópia isolada (worktree)\n${a.worktree.root}\n${osText(this.state.platform).revealTitle}`, onclick: () => window.office.revealPath(a.worktree!.root) }, icon('branch', 12), a.worktree.branch) : null,
+        a.worktree ? h('button', { class: 'ab-stamp', title: `Cópia isolada (worktree), só do agente\n${a.worktree.root}\n${osText(this.state.platform).revealTitle}`, onclick: () => window.office.revealPath(a.worktree!.root) }, icon('branch', 12), a.git?.branch || a.worktree.branch) : null,
+        remoteStamp(a),
         a.model ? h('span', { class: 'ab-stamp', title: a.model }, icon('cpu', 12), modelLabel(a.model)) : null,
         effort ? h('span', { class: 'ab-stamp', title: 'Esforço' }, icon('gauge', 12), effort) : null,
         a.costUsd ? h('span', { class: 'ab-stamp', title: 'Gasto nesta sessão' }, icon('coin', 12), formatCost(a.costUsd)) : null,

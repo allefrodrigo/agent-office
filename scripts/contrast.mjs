@@ -243,6 +243,8 @@ const PAIRS = [
   ['Chip resultado', '.chip-done', ['.chip-done', 'card']],
   ['Chip erro', '.chip-err', ['.chip-err', 'card']],
   ['Chip ticket', '.chip-ticket', ['.chip-ticket', 'card']],
+  ['Chip branch (no GitHub)', '.chip-branch', ['.chip-branch', 'card']],
+  ['Chip branch (só neste computador)', '.chip-branch-local', ['.chip-branch-local', 'card']],
   ['Badge pendente', '.badge', ['.badge', 'card']],
   ['Badge revisão', '.badge-review', ['.badge-review', 'card']],
   ['Botão de ícone', '.icon-btn', 'card'],

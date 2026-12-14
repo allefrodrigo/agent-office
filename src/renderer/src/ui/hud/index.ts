@@ -6,7 +6,7 @@ import { arrowList, asDialog, keepFocus, rove } from '../a11y'
 import { accountChip } from '../accounts'
 import { formatCost, h, icon, timeAgo } from '../dom'
 import { memoryLevel } from '@shared/economy'
-import { helpersChip, tokensLabel, warnTokens } from '../panel'
+import { branchChip, helpersChip, tokensLabel, warnTokens } from '../panel'
 import { portrait } from '../portrait'
 import type { Radio } from '../radio'
 import { InfoCard } from './info'
@@ -356,7 +356,7 @@ export class Hud {
           accountChip(this.state, a),
           this.ticketChip(a.id),
         ),
-        h('div', { class: 'roster-activity' }, activity),
+        h('div', { class: 'roster-activity' }, branchChip(a), h('span', { class: 'roster-activity-text' }, activity)),
         a.context
           ? h('div', { class: `ctx-mini ctx-${memoryLevel(a.context, warnTokens(this.state.settings))}`, title: `Contexto: ${a.context.percent}% · ${tokensLabel(a.context.used)}` }, h('div', { class: 'ctx-fill', style: `width:${Math.min(100, a.context.percent)}%` }))
           : null,

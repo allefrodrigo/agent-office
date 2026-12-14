@@ -1,15 +1,50 @@
 /* ---------- worktrees and changed files (AO-33, AO-34) ---------- */
 
+/* The git branch an agent works on: green with a cloud = on GitHub; slate = only on this computer. */
 .chip-branch {
   gap: 4px;
-  max-width: 180px;
+  max-width: 200px;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   background: rgba(62, 207, 142, 0.14);
   color: #9ef0b8;
   font-family: var(--mono);
   font-weight: 500;
+}
+
+.chip-branch-local {
+  background: rgba(160, 176, 205, 0.14);
+  color: #ccd6ea;
+}
+
+/* On the worktree's own branch: a copy only the agent uses. */
+.chip-branch-copy {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.chip-branch svg {
+  flex-shrink: 0;
+}
+
+.chip-branch-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip-branch-pre {
+  flex-shrink: 0;
+  font-family: var(--font);
+}
+
+.chip-branch-sync {
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.roster-activity .chip-branch {
+  flex-shrink: 0;
+  max-width: 62%;
 }
 
 .worktree-check {

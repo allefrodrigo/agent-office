@@ -49,6 +49,8 @@ export async function createWorktree(cwd: string, name: string, id: string): Pro
   if (!repo) return null
   const base = await headOf(repo)
   if (!base) throw new Error('o repositório ainda não tem nenhum commit')
+  // The branch the copy comes from ('' = detached HEAD), shown as "cópia de <from>".
+  const from = (await git(repo, ['symbolic-ref', '-q', '--short', 'HEAD'], { ok: [1] })).trim()
   const slug = `${slugify(name)}-${id.replace(/[^0-9a-f]/gi, '').slice(0, 8).toLowerCase()}`
   const branch = `agent/${slug}`
   if (!validBranch(branch)) throw new Error(`nome de branch inválido: ${branch}`)
@@ -65,7 +67,7 @@ export async function createWorktree(cwd: string, name: string, id: string): Pro
   // Started in a subfolder of the repo: work in the same subfolder of the copy.
   const sub = relative(repo, cwd)
   const path = sub && !sub.startsWith('..') ? join(root, sub) : root
-  return { path, root, repo, branch, base }
+  return { path, root, repo, branch, base, ...(from ? { from } : {}) }
 }
 
 /**

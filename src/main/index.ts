@@ -18,6 +18,7 @@ import { captureConsole, initLog, log, secret } from './log'
 import { dropInheritedClaudeEnv, loadShellPath, stressDataDirError } from './env'
 import { isDir, loadSquads, squadInfo } from './squads'
 import { MacJobs } from './mac-jobs'
+import { BranchWatch } from './branches'
 import { RoutineScheduler, RoutineStore } from './routines'
 import { MeetingStore } from './meetings/store'
 import { Store } from './store'
@@ -454,6 +455,9 @@ app.whenReady().then(async () => {
   // launchd's own schedules (Mochilinho, backups…), read only, beside the routines
   const macJobs = new MacJobs()
   macJobs.on('jobs', (jobs) => broadcast({ type: 'macJobs', jobs }))
+  // The git branch of each agent's folder, for the roster and the badge.
+  const branches = new BranchWatch(manager)
+  manager.on('event', (e: OfficeEvent) => branches.onEvent(e))
   book.on('today', (today) => broadcast({ type: 'ledger:today', today }))
 
   const system = new SystemMonitor()
@@ -771,6 +775,7 @@ app.whenReady().then(async () => {
   // Bot agents restored from office.json go back to their bots; idle ones leave after a while.
   bots.start()
   macJobs.start()
+  branches.start()
   if (stress) startStress(manager)
   if (process.env.AGENT_OFFICE_SEED) seedAgents(manager, process.env.AGENT_OFFICE_SEED)
   if (process.env.AGENT_OFFICE_SHOTS) captureShots(win, process.env.AGENT_OFFICE_SHOTS)
@@ -800,6 +805,7 @@ app.whenReady().then(async () => {
     crmChat?.stop()
     crmWhatsapp?.stop()
     macJobs.stop()
+    branches.stop()
     void stopAllWhisper()
     store.flush()
     board.flush()

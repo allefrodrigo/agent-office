@@ -135,11 +135,19 @@
 }
 
 .roster-activity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.roster-activity-text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .roster-side {
