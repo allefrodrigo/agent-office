@@ -26,10 +26,12 @@ export type BotToolFactory = (agent: AgentSummary, bot: Bot) => BotToolSet
 
 /**
  * The bot tools of the office server: the memory, plus what other modules add with `add`.
- * Agents that do not run a bot get none.
+ * Agents that do not run a bot get only the admin set (`setAdmin`: set the bots up for the
+ * player, bots/mcp-admin.ts); a bot never edits bots.
  */
 export class BotTools {
   private factories: BotToolFactory[] = []
+  private admin: ((agent: AgentSummary) => BotToolSet) | null = null
 
   constructor(private store: MemoryStore) {}
 
@@ -37,8 +39,12 @@ export class BotTools {
     this.factories.push(factory)
   }
 
+  setAdmin(factory: (agent: AgentSummary) => BotToolSet): void {
+    this.admin = factory
+  }
+
   for(agent: AgentSummary): BotToolSet {
-    if (!agent.bot) return { tools: [], instructions: [] }
+    if (!agent.bot) return this.admin?.(agent) ?? { tools: [], instructions: [] }
     const bot = this.store.bot(agent.bot)
     const memory = memoryTools(this.store, agent.bot) as unknown as BotTool[]
     const sets: BotToolSet[] = [{ tools: memory, instructions: [MEMORY_INSTRUCTIONS] }, ...(bot ? this.factories.map((f) => f(agent, bot)) : [])]

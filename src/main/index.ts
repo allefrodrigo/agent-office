@@ -59,6 +59,8 @@ import { registerBotAutomationsIpc } from './ipc/bots-automations'
 import { ChannelService, runnerHost } from './bots/channels'
 import { makeRouter } from './bots/router'
 import { channelTools } from './bots/mcp-channels'
+import { adminTools } from './bots/mcp-admin'
+import { botsApi } from './bots/api'
 import { registerBotChannelsIpc } from './ipc/bots-channels'
 import { CrmStore } from './crm/store'
 import { registerCrmIpc } from './ipc/crm'
@@ -450,6 +452,30 @@ app.whenReady().then(async () => {
     broadcast: (triggers) => broadcast({ type: 'botTriggers', triggers }),
   })
   botEvents.triggers = triggers
+  // Deleting a bot takes its routines and event automations along (and pauses the ones waiting on it).
+  const botDeleted = (id: string) => {
+    routines.removeForBot(id)
+    triggers.removeForBot(id)
+  }
+  // Office agents (not bots) set the bots up for the player through the office server; what
+  // gives a bot more power, or deletes, waits for the player's yes on a card (bots/admin-policy.ts).
+  botTools.setAdmin(
+    adminTools({
+      bots: () => botStore.bots,
+      api: botsApi({ store: botStore, runner: bots, settings: () => store.settings, broadcast, onDeleted: botDeleted }),
+      routines,
+      triggers,
+      settings: () => store.settings,
+      ask: (agent, req) =>
+        new Promise((resolve) => {
+          manager.requestDecision(
+            agent.id,
+            { kind: 'tool', toolName: req.tool, title: req.title, detail: req.detail, input: req.input, context: 'Chat dos bots', canAlwaysAllow: false },
+            (d) => resolve(d.behavior === 'deny' ? { ok: false, message: d.message } : { ok: true }),
+          )
+        }),
+    }),
+  )
   // Timers stop while the Mac sleeps: runs whose time passed follow the routine's choice.
   powerMonitor.on('resume', () => routines.check())
   // launchd's own schedules (Mochilinho, backups…), read only, beside the routines
@@ -627,11 +653,7 @@ app.whenReady().then(async () => {
     tools,
     botStore,
     bots,
-    // Deleting a bot takes its routines and event automations along (and pauses the ones waiting on it).
-    botDeleted: (id: string) => {
-      routines.removeForBot(id)
-      triggers.removeForBot(id)
-    },
+    botDeleted,
     crmStore,
     broadcast,
     updateBadge,

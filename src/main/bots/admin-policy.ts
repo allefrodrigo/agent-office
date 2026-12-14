@@ -1,0 +1,92 @@
+import { realpathSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
+import { BOT_GROUND_FLOOR, SENSITIVE_KINDS, SENSITIVE_LABEL, type Bot, type BotPermissionMode, type SensitiveKind } from '@shared/types'
+
+// Chat dos bots: what an office agent may change in a bot by itself (bots/mcp-admin.ts), and what
+// waits for the player's yes. A bot runs alone, on a timer, on the player's account: an agent
+// that read something hostile must not be able to hand a bot more power, or a new job for a bot
+// that already runs without asking, without the player seeing it. Pure, tested in bots-admin.test.ts.
+
+/** The part of a bot that decides what it can do. */
+export type BotPower = Pick<Bot, 'role' | 'permissionMode' | 'askBefore' | 'apps' | 'worktree' | 'floor' | 'cwd' | 'accounts' | 'dailyBudgetUsd'>
+
+export const MODE_LABEL: Record<BotPermissionMode, string> = {
+  plan: 'Planejar',
+  default: 'Pedir permissão',
+  acceptEdits: 'Aceitar edições',
+  auto: 'Automático',
+}
+
+const MODE_RANK: Record<BotPermissionMode, number> = { plan: 0, default: 1, acceptEdits: 2, auto: 3 }
+
+/** A bot that asks for everything: "Pedir permissão" or "Planejar", every sensitive kind held. */
+export function guarded(b: Pick<Bot, 'permissionMode' | 'askBefore'>): boolean {
+  return MODE_RANK[b.permissionMode] <= MODE_RANK.default && SENSITIVE_KINDS.every((k) => b.askBefore.includes(k))
+}
+
+/** The real path (symlinks resolved), or null when it cannot be read. */
+export function realPath(p: string): string | null {
+  try {
+    return realpathSync.native(resolve(p))
+  } catch {
+    return null
+  }
+}
+
+/**
+ * `child` is `folder` or inside it, by real paths: a symlink inside a floor that points out of
+ * it counts as outside. Fails closed: a path that cannot be resolved is never inside.
+ */
+export function within(child: string, folder: string): boolean {
+  const c = realPath(child)
+  const f = realPath(folder)
+  if (!c || !f) return false
+  return c === f || c.startsWith(f.endsWith(sep) ? f : f + sep)
+}
+
+const usd = (n: number) => (n > 0 ? `US$ ${n.toFixed(2).replace('.', ',')}` : 'sem teto')
+const kinds = (list: SensitiveKind[]) => list.map((k) => SENSITIVE_LABEL[k]).join(', ')
+
+/**
+ * Why a change from `before` to `after` needs the player's yes, one line per reason (empty: the
+ * agent may do it alone). More power: a mode that asks less, a sensitive kind no longer held,
+ * more connections, no worktree, a folder outside the office's floors, other accounts, a higher
+ * daily cap. A new job (role) for a bot that does not ask for everything also waits.
+ * `safeFolders`: the floors' folders and the agent's own, where a bot may work without a yes.
+ */
+export function powerChanges(before: BotPower, after: BotPower, safeFolders: readonly string[]): string[] {
+  const out: string[] = []
+  if (MODE_RANK[after.permissionMode] > MODE_RANK[before.permissionMode]) {
+    out.push(`Modo de permissão: ${MODE_LABEL[before.permissionMode]} → ${MODE_LABEL[after.permissionMode]}`)
+  }
+  const dropped = before.askBefore.filter((k) => !after.askBefore.includes(k))
+  if (dropped.length) out.push(`Deixa de pedir antes de: ${kinds(dropped)}`)
+  if (before.apps !== 'all') {
+    const was = before.apps
+    if (after.apps === 'all') out.push('Conexões: passa a ver todos os servidores MCP')
+    else {
+      const added = after.apps.filter((a) => !was.includes(a))
+      if (added.length) out.push(`Conexões novas: ${added.join(', ')}`)
+    }
+  }
+  if (before.worktree && !after.worktree) out.push('Deixa de trabalhar numa worktree própria e passa a mexer na pasta do projeto')
+  const moved = after.floor !== before.floor || (after.floor === BOT_GROUND_FLOOR && after.cwd !== before.cwd)
+  if (moved && after.floor === BOT_GROUND_FLOOR && after.cwd && !safeFolders.some((f) => within(after.cwd as string, f))) {
+    out.push(`Trabalha numa pasta fora dos andares: ${after.cwd}`)
+  }
+  if (JSON.stringify(after.accounts ?? null) !== JSON.stringify(before.accounts ?? null)) {
+    out.push(`Contas do Claude: ${after.accounts?.length ? after.accounts.join(', ') : 'as do andar'}`)
+  }
+  if (before.dailyBudgetUsd > 0 && (after.dailyBudgetUsd === 0 || after.dailyBudgetUsd > before.dailyBudgetUsd)) {
+    out.push(`Teto de gasto por dia: ${usd(before.dailyBudgetUsd)} → ${usd(after.dailyBudgetUsd)}`)
+  }
+  if (after.role !== before.role && !guarded(after)) {
+    out.push(`Função nova para um bot em "${MODE_LABEL[after.permissionMode]}"${after.askBefore.length < SENSITIVE_KINDS.length ? ' que não pede antes de tudo' : ''}`)
+  }
+  return out
+}
+
+/** A task for an automation: on a bot that does not ask for everything, it waits for a yes. */
+export function taskNeedsYes(bot: Pick<Bot, 'permissionMode' | 'askBefore'>, prompt: string, before?: string): boolean {
+  return !guarded(bot) && !!prompt.trim() && prompt.trim() !== (before ?? '').trim()
+}

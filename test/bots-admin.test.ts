@@ -1,0 +1,371 @@
+process.env.TZ = 'America/Sao_Paulo'
+
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { SENSITIVE_KINDS, type AgentSummary, type ChatSettings, type ProjectFloor } from '@shared/types'
+import { guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
+import { BotStore } from '../src/main/bots/store'
+import { FakeManager, makeBot } from './helpers/bots'
+
+// The MCP server is the SDK's business: each tool keeps its schema (parsed here like the SDK does) and handler.
+vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
+  tool: (name: string, _description: string, schema: unknown, handler: (args: unknown) => Promise<unknown>, extras?: unknown) => ({ name, schema, handler, extras }),
+  createSdkMcpServer: (options: unknown) => options,
+}))
+
+const { BotTools } = await import('../src/main/bots/mcp')
+const { adminTools, ADMIN_INSTRUCTIONS } = await import('../src/main/bots/mcp-admin')
+const { TicketBoard } = await import('../src/main/tickets')
+const { botsApi } = await import('../src/main/bots/api')
+const { BotRunner } = await import('../src/main/bots/runner')
+const { BotTriggers } = await import('../src/main/bots/triggers')
+const { RoutineScheduler } = await import('../src/main/routines/scheduler')
+const { RoutineStore } = await import('../src/main/routines/store')
+
+type Tool = { name: string; schema: z.ZodRawShape; handler: (args: unknown) => Promise<{ content: { text: string }[]; isError?: boolean }> }
+
+const ALL = [...SENSITIVE_KINDS]
+const power = (over: Partial<BotPower> = {}): BotPower => ({
+  role: 'Resume o dia.',
+  permissionMode: 'default',
+  askBefore: [...ALL],
+  apps: 'all',
+  worktree: false,
+  floor: 'p1',
+  dailyBudgetUsd: 0,
+  ...over,
+})
+
+describe('admin-policy: o que espera o sim da pessoa', () => {
+  it('um bot que pede tudo é guardado; Automático ou uma ação a menos, não', () => {
+    expect(guarded({ permissionMode: 'default', askBefore: ALL })).toBe(true)
+    expect(guarded({ permissionMode: 'plan', askBefore: ALL })).toBe(true)
+    expect(guarded({ permissionMode: 'auto', askBefore: ALL })).toBe(false)
+    expect(guarded({ permissionMode: 'default', askBefore: ['send'] })).toBe(false)
+  })
+
+  it('mudar nome, função ou modelo de um bot guardado não pede nada', () => {
+    expect(powerChanges(power(), power({ role: 'Outra função' }), ['/x'])).toEqual([])
+  })
+
+  it('cada poder a mais vira uma linha do cartão', () => {
+    const before = power({ apps: ['github'], worktree: true, dailyBudgetUsd: 2 })
+    const after = power({ permissionMode: 'auto', askBefore: ['send', 'pay'], apps: ['github', 'slack'], worktree: false, accounts: ['b'], dailyBudgetUsd: 0, role: 'Nova' })
+    const out = powerChanges(before, after, [])
+    expect(out).toEqual([
+      'Modo de permissão: Pedir permissão → Automático',
+      'Deixa de pedir antes de: Publicar, Apagar, Git remoto',
+      'Conexões novas: slack',
+      'Deixa de trabalhar numa worktree própria e passa a mexer na pasta do projeto',
+      'Contas do Claude: b',
+      'Teto de gasto por dia: US$ 2,00 → sem teto',
+      'Função nova para um bot em "Automático" que não pede antes de tudo',
+    ])
+  })
+
+  it('apertar não pede: modo Planejar, lista de conexões, teto menor, worktree', () => {
+    const before = power({ permissionMode: 'acceptEdits', dailyBudgetUsd: 5 })
+    expect(powerChanges(before, power({ permissionMode: 'plan', apps: ['github'], dailyBudgetUsd: 1, worktree: true }), [])).toEqual([])
+    expect(powerChanges(power({ apps: ['a'] }), power({ apps: 'all' }), [])).toEqual(['Conexões: passa a ver todos os servidores MCP'])
+  })
+
+  it('pasta no térreo: dentro de um andar passa; fora, pede', () => {
+    const root = mkdtempSync(join(tmpdir(), 'bots-policy-'))
+    try {
+      for (const d of ['loja/app', 'lojinha']) mkdirSync(join(root, d), { recursive: true })
+      const safe = [join(root, 'loja')]
+      expect(powerChanges(power(), power({ floor: 'terreo', cwd: join(root, 'loja/app') }), safe)).toEqual([])
+      expect(powerChanges(power(), power({ floor: 'terreo', cwd: join(root, 'lojinha') }), safe)).toEqual([`Trabalha numa pasta fora dos andares: ${join(root, 'lojinha')}`])
+      expect(powerChanges(power(), power({ floor: 'terreo', cwd: '/' }), safe)).toHaveLength(1)
+      // a symlink inside the floor that points out of it is outside
+      symlinkSync(join(root, 'lojinha'), join(root, 'loja/atalho'))
+      expect(powerChanges(power(), power({ floor: 'terreo', cwd: join(root, 'loja/atalho') }), safe)).toHaveLength(1)
+      // a path that cannot be read is never inside (fails closed)
+      expect(powerChanges(power(), power({ floor: 'terreo', cwd: join(root, 'loja/sumiu') }), safe)).toHaveLength(1)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('tarefa de automação: só pede num bot que não pede tudo, e só se mudou', () => {
+    expect(taskNeedsYes({ permissionMode: 'default', askBefore: ALL }, 'Faça X')).toBe(false)
+    expect(taskNeedsYes({ permissionMode: 'auto', askBefore: ALL }, 'Faça X')).toBe(true)
+    expect(taskNeedsYes({ permissionMode: 'auto', askBefore: ALL }, 'Faça X', 'Faça X')).toBe(false)
+    expect(taskNeedsYes({ permissionMode: 'auto', askBefore: ALL }, '  ')).toBe(false)
+  })
+})
+
+let dir: string
+let project: string
+let store: BotStore
+let manager: FakeManager
+let runner: InstanceType<typeof BotRunner>
+let routines: InstanceType<typeof RoutineScheduler>
+let routineStore: InstanceType<typeof RoutineStore>
+let triggers: InstanceType<typeof BotTriggers>
+let board: InstanceType<typeof TicketBoard>
+let tools: InstanceType<typeof BotTools>
+let asked: { title: string; detail: string; tool: string }[]
+let answer: { ok: true } | { ok: false; message?: string }
+let projects: ProjectFloor[]
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'bots-admin-'))
+  project = join(dir, 'loja')
+  mkdirSync(project)
+  projects = [{ id: 'p1', name: 'Loja', cwd: project }]
+  store = new BotStore(dir)
+  store.bots = [makeBot(project, { floor: 'p1', cwd: undefined })]
+  manager = new FakeManager(project)
+  const settings = () => ({ projects, accounts: [], templates: [], chat: {} as ChatSettings })
+  runner = new BotRunner({ store, manager, settings, broadcast: () => undefined, notify: () => undefined })
+  routineStore = new RoutineStore(dir)
+  routines = new RoutineScheduler({
+    store: routineStore,
+    manager: { on: () => undefined } as never,
+    bots: runner,
+    settings,
+    broadcast: () => undefined,
+    notify: () => undefined,
+  })
+  triggers = new BotTriggers({ store, bots: runner, settings, tickets: () => [], ata: () => null, botOfAgent: () => undefined, broadcast: () => undefined })
+  board = new TicketBoard(dir)
+  asked = []
+  answer = { ok: true }
+  const api = botsApi({
+    store,
+    runner,
+    settings,
+    broadcast: () => undefined,
+    onDeleted: (id) => {
+      routines.removeForBot(id)
+      triggers.removeForBot(id)
+    },
+  })
+  tools = new BotTools(store)
+  tools.setAdmin(
+    adminTools({
+      bots: () => store.bots,
+      api,
+      routines,
+      triggers,
+      settings,
+      ask: async (_agent, req) => {
+        asked.push({ title: req.title, detail: req.detail, tool: req.tool })
+        return answer
+      },
+    }),
+  )
+})
+
+afterEach(() => {
+  routines.stop()
+  runner.dispose()
+  routineStore.flush()
+  store.flush()
+  board.flush()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+function server(agent: Partial<AgentSummary> = {}) {
+  const s = board.toolsFor({ id: 'ag', name: 'Ada', cwd: project, project: 'p1', source: 'office', ...agent } as AgentSummary, () => projects, undefined, tools) as unknown as {
+    tools: Tool[]
+    instructions: string
+  }
+  const call = async (name: string, args: Record<string, unknown> = {}) => {
+    const t = s.tools.find((x) => x.name === name)
+    if (!t) throw new Error(`sem ${name}`)
+    const r = await t.handler(z.object(t.schema).parse(args))
+    return { text: r.content[0].text, isError: !!r.isError }
+  }
+  return { names: s.tools.map((t) => t.name), instructions: s.instructions, call }
+}
+
+const byName = (name: string) => store.bots.find((b) => b.name === name)
+const botRoutines = (botId: string) => routines.list().filter((r) => r.who.kind === 'bot' && r.who.botId === botId)
+
+describe('ferramentas de configurar bots no servidor office', () => {
+  it('agente comum recebe as ferramentas e a linha; o agente de um bot, não', () => {
+    const office = server()
+    expect(office.names).toEqual(expect.arrayContaining(['bots_list', 'bot_get', 'bot_create', 'bot_update', 'bot_duplicate', 'bot_delete', 'bot_schedule_save', 'bot_trigger_save', 'bot_automation_update']))
+    expect(office.instructions).toContain(ADMIN_INSTRUCTIONS)
+    const bot = server({ bot: 'gabi' })
+    expect(bot.names.some((n) => n.startsWith('bots_') || n === 'bot_create')).toBe(false)
+    expect(bot.instructions).not.toContain(ADMIN_INSTRUCTIONS)
+  })
+
+  it('cria um bot no andar do agente, com os padrões seguros, e liga um cron sem pedir nada', async () => {
+    const { call } = server()
+    const r = await call('bot_create', { name: 'Vigia', role: 'Olha os PRs abertos.', schedule: { kind: 'cron', expr: '30 7 * * 1-5' } })
+    expect(r.isError).toBe(false)
+    expect(asked).toEqual([])
+    const bot = byName('Vigia')!
+    expect(bot).toMatchObject({ floor: 'p1', permissionMode: 'default', askBefore: ALL, apps: 'all' })
+    expect(r.text).toContain('Agenda ligada')
+    expect(botRoutines(bot.id)).toHaveLength(1)
+    expect(botRoutines(bot.id)[0]).toMatchObject({ schedule: { kind: 'cron', expr: '30 7 * * 1-5' }, enabled: true, prompt: '' })
+  })
+
+  it('agenda inválida na criação não deixa um bot pela metade', async () => {
+    const { call } = server()
+    const r = await call('bot_create', { name: 'Meio', role: 'x', schedule: { kind: 'cron', expr: '99 * * * *' } })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('Nada foi criado')
+    expect(byName('Meio')).toBeUndefined()
+    expect((await call('bot_create', { name: 'Meio', role: 'x', schedule: { kind: 'once', at: '2020-01-01T09:00' } })).text).toContain('já passou')
+    expect(byName('Meio')).toBeUndefined()
+  })
+
+  it('cria de um modelo da galeria e diz qual agenda o modelo sugere', async () => {
+    const { call } = server()
+    const r = await call('bot_create', { template: 'chefe-de-gabinete' })
+    expect(r.isError).toBe(false)
+    expect(asked).toEqual([])
+    expect(byName('Chefe de gabinete')).toMatchObject({ templateId: 'chefe-de-gabinete' })
+    expect(r.text).toContain('bot_schedule_save')
+  })
+
+  it('criar em Automático espera o sim; um não deixa tudo como estava', async () => {
+    const { call } = server()
+    answer = { ok: false, message: 'agora não' }
+    const no = await call('bot_create', { name: 'Solto', role: 'Faz tudo.', permission_mode: 'auto' })
+    expect(no).toMatchObject({ isError: true })
+    expect(no.text).toContain('agora não')
+    expect(byName('Solto')).toBeUndefined()
+    expect(asked[0].title).toBe('Posso criar o bot Solto?')
+    expect(asked[0].detail).toContain('Pedir permissão → Automático')
+    expect(asked[0].tool).toBe('mcp__office__bot_create')
+    answer = { ok: true }
+    expect((await call('bot_create', { name: 'Solto', role: 'Faz tudo.', permission_mode: 'auto' })).isError).toBe(false)
+    expect(byName('Solto')?.permissionMode).toBe('auto')
+  })
+
+  it('renomeia sem pedir; função nova num bot em Automático pede', async () => {
+    const { call } = server()
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' } })
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '18:00' }, name: 'Fechamento' })
+    expect((await call('bot_update', { bot: 'gabi', name: 'Gabriela' })).text).toContain('Agora se chama Gabriela')
+    expect(asked).toEqual([])
+    // the agenda with the bot's name follows it; one named by hand keeps its name
+    expect(botRoutines('gabi').map((r) => r.name)).toEqual(['Gabriela', 'Fechamento'])
+    expect((await call('bot_update', { bot: 'Gabriela', permission_mode: 'auto' })).isError).toBe(false)
+    expect(asked).toHaveLength(1)
+    await call('bot_update', { bot: 'gabriela', role: 'Outra coisa.' })
+    expect(asked).toHaveLength(2)
+    expect(asked[1].detail).toContain('Função nova')
+    expect(store.bot('gabi')?.role).toBe('Outra coisa.')
+  })
+
+  it('pasta fora dos andares pede; dentro de um andar, não', async () => {
+    const { call } = server()
+    mkdirSync(join(project, 'app'))
+    await call('bot_update', { bot: 'gabi', cwd: join(project, 'app') })
+    expect(asked).toEqual([])
+    expect(store.bot('gabi')).toMatchObject({ floor: 'terreo', cwd: realpathSync(join(project, 'app')) })
+    // a link inside the floor to a folder outside it asks too; a no keeps the bot where it was
+    symlinkSync(dir, join(project, 'atalho'))
+    answer = { ok: false }
+    expect((await call('bot_update', { bot: 'gabi', cwd: join(project, 'atalho') })).isError).toBe(true)
+    expect(asked[0].detail).toContain('fora dos andares')
+    expect(store.bot('gabi')?.cwd).toBe(realpathSync(join(project, 'app')))
+    // on a yes, the bot keeps the real path, not the link
+    answer = { ok: true }
+    await call('bot_update', { bot: 'gabi', cwd: join(project, 'atalho') })
+    expect(asked).toHaveLength(2)
+    expect(store.bot('gabi')?.cwd).toBe(realpathSync(dir))
+  })
+
+  it('erros do formulário voltam como texto: nome vazio, andar que não existe, bot que não existe', async () => {
+    const { call } = server()
+    expect(await call('bot_create', { role: 'x' })).toMatchObject({ isError: true })
+    expect((await call('bot_create', { name: 'A', role: 'x', floor: 'Marte' })).text).toContain('Não achei o andar "Marte"')
+    expect((await call('bot_get', { bot: 'Ninguém' })).text).toContain('bots_list')
+    expect((await call('bot_update', { bot: 'gabi' })).text).toContain('Nada para mudar')
+  })
+
+  it('copia com outro nome e traz as automações pausadas', async () => {
+    const { call } = server()
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '07:30' }, task: 'Abra o dia.' })
+    await call('bot_trigger_save', { bot: 'gabi', event: 'ticket-created', tags: ['bug'], task: 'Olhe o ticket.' })
+    const r = await call('bot_duplicate', { bot: 'Gabi', name: 'Gabi da noite', tagline: 'Fecha o dia' })
+    expect(r.isError).toBe(false)
+    const copy = byName('Gabi da noite')!
+    expect(copy).toMatchObject({ tagline: 'Fecha o dia', role: store.bot('gabi')!.role })
+    expect(botRoutines(copy.id)).toEqual([expect.objectContaining({ name: 'Gabi da noite', enabled: false, prompt: 'Abra o dia.', schedule: { kind: 'weekly', days: [1, 2, 3, 4, 5], time: '07:30' } })])
+    expect(triggers.list().filter((t) => t.botId === copy.id)).toEqual([expect.objectContaining({ enabled: false, kind: 'ticket-created', filter: { tags: ['bug'] } })])
+    expect(r.text).toContain('Copiei 2 automações')
+    expect(asked).toEqual([])
+    // the original keeps its own, on
+    expect(botRoutines('gabi')[0].enabled).toBe(true)
+  })
+
+  it('agenda: cron inválido explica; com automation muda a mesma; pausa e retoma tudo do bot', async () => {
+    const { call } = server()
+    expect((await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'cron', expr: 'toda hora' } })).isError).toBe(true)
+    expect((await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily' } })).text).toContain('falta time')
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' } })
+    const id = botRoutines('gabi')[0].id
+    const r = await call('bot_schedule_save', { bot: 'gabi', automation: id, schedule: { kind: 'interval', every: 2, unit: 'hours' } })
+    expect(r.text).toContain('Agenda mudada')
+    expect(botRoutines('gabi')).toEqual([expect.objectContaining({ id, schedule: expect.objectContaining({ kind: 'interval', every: 2 }) })])
+    expect((await call('bot_automation_update', { bot: 'gabi', action: 'pause' })).text).toContain('Pausei 1')
+    expect(botRoutines('gabi')[0].enabled).toBe(false)
+    expect((await call('bot_automation_update', { automation: id, action: 'resume' })).text).toContain('Retomei')
+    expect(botRoutines('gabi')[0].enabled).toBe(true)
+  })
+
+  it('tarefa de agenda num bot que não pede tudo espera o sim', async () => {
+    store.update({ ...store.bot('gabi')!, permissionMode: 'acceptEdits' })
+    const { call } = server()
+    answer = { ok: false }
+    expect((await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, task: 'Apague a pasta build.' })).isError).toBe(true)
+    expect(botRoutines('gabi')).toEqual([])
+    // with no task of its own, the bot does the job the player approved
+    expect((await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' } })).isError).toBe(false)
+    expect(asked).toHaveLength(1)
+  })
+
+  it('evento: bot esperando a si mesmo é recusado; outro bot, aceito', async () => {
+    store.bots = [...store.bots, makeBot(project, { id: 'leo', name: 'Leo', floor: 'p1', cwd: undefined })]
+    const { call } = server()
+    expect((await call('bot_trigger_save', { bot: 'gabi', event: 'bot-done', after_bot: 'Gabi', task: 'Revise.' })).text).toContain('não pode disparar a si mesmo')
+    const r = await call('bot_trigger_save', { bot: 'gabi', event: 'bot-done', after_bot: 'Leo', only_ok: true, task: 'Revise o que o Leo fez.' })
+    expect(r.text).toContain('Quando Leo termina bem')
+    expect(triggers.list()).toEqual([expect.objectContaining({ botId: 'gabi', filter: { botId: 'leo', onlyOk: true } })])
+  })
+
+  it('apagar automação e bot espera o sim; o bot leva as automações junto', async () => {
+    const { call } = server()
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' } })
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '18:00' } })
+    const first = botRoutines('gabi')[0].id
+    answer = { ok: false }
+    expect((await call('bot_automation_update', { automation: first, action: 'delete' })).isError).toBe(true)
+    expect(botRoutines('gabi')).toHaveLength(2)
+    answer = { ok: true }
+    await call('bot_automation_update', { automation: first, action: 'delete' })
+    expect(botRoutines('gabi')).toHaveLength(1)
+    const r = await call('bot_delete', { bot: 'gabi' })
+    expect(r.text).toBe('Apaguei o bot Gabi e 1 automação.')
+    expect(asked.map((a) => a.title)).toEqual(['Posso apagar a automação "Gabi" de Gabi?', 'Posso apagar a automação "Gabi" de Gabi?', 'Posso apagar o bot Gabi?'])
+    expect(store.bot('gabi')).toBeUndefined()
+    expect(routines.list()).toEqual([])
+  })
+
+  it('lista e lê com as automações e os ids; nomes repetidos pedem o id', async () => {
+    store.bots = [...store.bots, makeBot(project, { id: 'gabi2', name: 'Gabi', floor: 'terreo', cwd: project })]
+    const { call } = server()
+    const list = await call('bots_list')
+    expect(list.text.split('\n')).toHaveLength(2)
+    expect(list.text).toContain('id gabi2 · Térreo, pasta')
+    expect((await call('bot_get', { bot: 'Gabi' })).text).toContain('Há 2 bots chamados "Gabi"')
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, name: 'Abertura' })
+    const get = await call('bot_get', { bot: 'gabi' })
+    expect(get.text).toContain('agenda "Abertura" · Todo dia às 09:00')
+    expect(get.text).toContain('Função:\nVocê é o chefe de gabinete do andar.')
+    expect((await call('bots_list', { floor: 'Loja' })).text).toContain('1 agenda (Todo dia às 09:00)')
+  })
+})
