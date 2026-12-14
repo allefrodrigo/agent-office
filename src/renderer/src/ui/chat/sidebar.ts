@@ -1,7 +1,6 @@
 import {
   badgeText,
   botAutomations,
-  botState,
   botStatusLine,
   botsOnFloor,
   itemPreview,
@@ -11,107 +10,81 @@ import {
   sortBots,
 } from '@shared/bots-view'
 import { isFloorChannel } from '@shared/bots-mentions'
-import type { Bot, Channel, ThreadHit } from '@shared/types'
-import { arrowList, keepFocus } from '../a11y'
+import { floorSections, folderOpen, inboxCounts, withBots, type FloorSection, type InboxFilter } from '@shared/chat-nav'
+import type { Bot, Channel } from '@shared/types'
+import { arrowList, keepFocus, rove } from '../a11y'
 import { h, icon } from '../dom'
 import { confirmDialog } from '../modals'
 import { botAvatar } from './avatar'
 import { deleteChannel } from './channels/form'
 import { channelStore } from './channels/store'
+import { threadRows } from './inbox'
 import { showMenu, type MenuItem } from './menu'
 import { chatStore } from './store'
-import { botAgent, botPending, chatError, floorChoices, type ChatCtx } from './util'
+import { botAgent, botNow, chatError, floorChoices, floorTint, type ChatCtx } from './util'
 
-// A lateral do Chat: andar, busca, Bots (arrastar reordena; menu de contexto), Canais (com as não
-// lidas e "＋ Canal") e, no pé, Automações e Conexões (fase 2) e "＋ Novo bot". Docs:
-// chat-de-bots.md ("Layout", "Canais").
+// A lateral do Chat (beta.15): no topo "Ir para…" (⌘K) e os atalhos Novidades, Esperando você e
+// Rodando agora; depois cada andar com bots como uma pasta na cor dele, com "Bots" e "Canais"
+// dentro (o "＋" da pasta cria ali; andar sem bot não aparece, o "＋ Novo bot" escolhe o andar); no pé, Automações, Conexões e "＋ Novo bot". Arrastar reordena os bots
+// de um andar; o botão direito abre o menu do bot ou do canal. Docs: chat-de-bots.md ("Layout").
 
 export interface SidebarCtx extends ChatCtx {
   host: HTMLElement
   selected(): string | null
-  floor(): string
-  setFloor(floor: string): void
   /** Opens a bot's or a channel's thread. */
   select(threadId: string, itemId?: string): void
-  newBot(): void
-  /** "＋ Canal". */
-  newChannel(): void
+  /** "＋ Novo bot" (the footer) or the folder's "＋" (that floor). */
+  newBot(floor?: string): void
+  newChannel(floor?: string): void
   editChannel(channelId: string): void
   /** The selected bot or channel went away (deleted, hidden). */
   removed(threadId: string): void
-  /** The footer's screens (phase 2), and which one is on. */
-  openAutomations(): void
+  /** Novidades, on one of its tabs. */
+  openInbox(filter: InboxFilter): void
+  /** The inbox's tab while it is on screen; null otherwise. */
+  inbox(): InboxFilter | null
+  openAutomations(floor?: string): void
   openConnections(): void
   screen(): 'automations' | 'connections' | null
+  openPalette(): void
 }
 
-/** Search waits this long after the last key before asking the main process. */
-const SEARCH_MS = 250
+/** localStorage: the folders the player opened or closed, `{ [floor | floor/bots | floor/channels]: open }`. */
+const FOLDERS_KEY = 'agent-office:chat-folders'
+
+/** The top shortcuts: a tab of Novidades each. */
+const SHORTCUTS: { filter: InboxFilter; label: string; icon: string }[] = [
+  { filter: 'all', label: 'Novidades', icon: 'inbox' },
+  { filter: 'waiting', label: 'Esperando você', icon: 'bell' },
+  { filter: 'running', label: 'Rodando agora', icon: 'play' },
+]
+
+function loadFolders(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(localStorage.getItem(FOLDERS_KEY) ?? '{}') as unknown
+    return v && typeof v === 'object' ? (v as Record<string, boolean>) : {}
+  } catch {
+    return {}
+  }
+}
 
 export class ChatSidebar {
   readonly el: HTMLElement
   readonly heading: HTMLHeadingElement
-  private floorSel: HTMLSelectElement
-  private search: HTMLInputElement
-  private botsEl: HTMLDivElement
-  private hitsEl: HTMLDivElement
-  private channelsEl: HTMLElement
+  private nav: HTMLElement
   private autosBtn: HTMLButtonElement
   private connBtn: HTMLButtonElement
-  private channelRows: HTMLDivElement
   private showHidden = false
-  private hits: ThreadHit[] | null = null
-  private searchTimer = 0
-  private searchToken = 0
+  private folders = loadFolders()
   private dragId: string | null = null
+  /** A render asked for while a row is being dragged: done on drop. */
+  private dirty = false
 
   constructor(private ctx: SidebarCtx) {
     this.heading = h('h1', { class: 'ch-title' }, 'Chat')
-    this.floorSel = h('select', { class: 'ch-select ch-floor', 'aria-label': 'Andar' })
-    this.floorSel.addEventListener('change', () => ctx.setFloor(this.floorSel.value))
-    this.search = h('input', {
-      class: 'ch-side-search',
-      type: 'search',
-      placeholder: 'Buscar',
-      'aria-label': 'Buscar bots e conversas',
-      spellcheck: false,
-    })
-    this.search.addEventListener('input', () => {
-      this.onSearch()
-      keepFocus(this.channelRows, () => this.drawChannels())
-    })
-    this.search.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && this.search.value) {
-        e.preventDefault()
-        e.stopPropagation()
-        this.search.value = ''
-        this.onSearch()
-      } else if (e.key === 'ArrowDown') {
-        e.preventDefault()
-        this.el.querySelector<HTMLElement>('.ch-row-btn, .ch-hit-btn')?.focus()
-      }
-    })
-    this.botsEl = h('div', { class: 'ch-rows', role: 'list', 'aria-label': 'Bots' })
-    arrowList(this.botsEl, '.ch-row-btn')
-    this.hitsEl = h('div', { class: 'ch-hits', hidden: true })
-    this.channelRows = h('div', { class: 'ch-rows', role: 'list', 'aria-label': 'Canais' })
-    arrowList(this.channelRows, '.ch-row-btn')
-    this.channelsEl = h(
-      'section',
-      { class: 'ch-group', 'aria-label': 'Canais' },
-      h(
-        'div',
-        { class: 'ch-group-title ch-group-title-row' },
-        h('span', {}, 'Canais'),
-        h(
-          'button',
-          { type: 'button', class: 'ch-group-add', title: 'Novo canal', 'aria-label': 'Novo canal', onclick: () => ctx.newChannel() },
-          icon('plus', 13),
-          'Canal',
-        ),
-      ),
-      this.channelRows,
-    )
+    this.nav = h('nav', { class: 'ch-side-scroll', 'aria-label': 'Andares, bots e canais' })
+    arrowList(this.nav, '.ch-nav-item')
+    this.nav.addEventListener('keydown', (e) => this.onTreeKey(e))
     this.autosBtn = h(
       'button',
       { type: 'button', class: 'ch-foot-btn', title: 'A agenda e os eventos de todos os bots', onclick: () => ctx.openAutomations() },
@@ -124,23 +97,19 @@ export class ChatSidebar {
       icon('plug', 16),
       'Conexões',
     )
+    const goTo = h(
+      'button',
+      { type: 'button', class: 'ch-goto', onclick: () => ctx.openPalette(), 'aria-keyshortcuts': 'Meta+K' },
+      icon('search', 15),
+      h('span', {}, 'Ir para…'),
+      h('kbd', { class: 'ch-kbd' }, '⌘K'),
+    )
     this.el = h(
       'aside',
       { class: 'ch-side', 'aria-label': 'Bots e canais' },
-      h('div', { class: 'ch-side-head' }, h('div', { class: 'ch-side-brand' }, icon('message', 18), this.heading), this.floorSel),
-      h('div', { class: 'ch-side-search-wrap' }, icon('search', 15), this.search),
-      h(
-        'nav',
-        { class: 'ch-side-scroll', 'aria-label': 'Conversas' },
-        this.hitsEl,
-        h(
-          'section',
-          { class: 'ch-group', 'aria-label': 'Bots' },
-          h('div', { class: 'ch-group-title' }, h('span', {}, 'Bots')),
-          this.botsEl,
-        ),
-        this.channelsEl,
-      ),
+      h('div', { class: 'ch-side-head' }, h('div', { class: 'ch-side-brand' }, icon('message', 18), this.heading)),
+      h('div', { class: 'ch-goto-wrap' }, goTo),
+      this.nav,
       h(
         'div',
         { class: 'ch-side-foot' },
@@ -151,62 +120,284 @@ export class ChatSidebar {
     )
   }
 
-  focusSearch(): void {
-    this.search.focus()
-    this.search.select()
-  }
-
   render(): void {
-    // the floor picker: the floors, plus "Todos"
-    const floors = floorChoices(this.ctx.state)
-    const want = this.ctx.floor()
-    const opts = [...floors.map((f) => ({ id: f.id, name: f.name })), { id: 'all', name: 'Todos os andares' }]
-    if (
-      this.floorSel.options.length !== opts.length ||
-      [...this.floorSel.options].some((o, i) => o.value !== opts[i].id || o.textContent !== opts[i].name)
-    ) {
-      this.floorSel.replaceChildren(...opts.map((o) => h('option', { value: o.id }, o.name)))
+    if (this.dragId) {
+      this.dirty = true
+      return
     }
-    this.floorSel.value = opts.some((o) => o.id === want) ? want : 'all'
     const on = this.ctx.screen()
     this.autosBtn.setAttribute('aria-current', String(on === 'automations'))
     this.connBtn.setAttribute('aria-current', String(on === 'connections'))
-    keepFocus(this.botsEl, () => this.drawBots())
-    keepFocus(this.channelRows, () => this.drawChannels())
-    if (this.hits) this.drawHits()
+    const top = this.nav.scrollTop
+    keepFocus(this.nav, () => this.draw())
+    this.nav.scrollTop = top
+    // roving tabindex: the current row (or the first item) is the one Tab reaches
+    const items = [...this.nav.querySelectorAll<HTMLElement>('.ch-nav-item')]
+    const current = items.findIndex((x) => x.getAttribute('aria-current') === 'true')
+    const focused = items.findIndex((x) => x === document.activeElement)
+    rove(items, focused >= 0 ? focused : Math.max(0, current))
   }
 
-  // ---------- channels ----------
+  /** Opens the floor's folder and brings it into view (the palette's "Andares"). */
+  revealFloor(floor: string): void {
+    this.setOpen(floor, true)
+    const btn = this.nav.querySelector<HTMLElement>(`[data-focus-key="${CSS.escape(`floor:${floor}`)}"]`)
+    btn?.scrollIntoView({ block: 'start' })
+    btn?.focus({ preventScroll: true })
+  }
 
-  private drawChannels(): void {
-    const q = this.search.value.trim().toLocaleLowerCase('pt-BR').replace(/^#/, '')
-    const all = channelStore.onFloor(this.ctx.floor())
-    const list = q ? all.filter((c) => c.name.includes(q)) : all
-    const rows: HTMLElement[] = []
-    if (channelStore.error && !channelStore.channels.length) rows.push(h('p', { class: 'ch-group-empty err' }, channelStore.error))
-    else if (!channelStore.loaded) rows.push(h('p', { class: 'ch-group-empty' }, 'Carregando…'))
-    else if (!list.length) {
-      rows.push(
-        h(
-          'p',
-          { class: 'ch-group-empty' },
-          q
-            ? 'Nenhum canal com esse nome.'
-            : chatStore.bots.length
-              ? 'Nenhum canal neste andar. "＋ Canal" junta bots do andar numa conversa.'
-              : 'Crie um bot primeiro: um canal junta bots do andar.',
-        ),
-      )
-    }
-    const selected = this.ctx.selected()
-    for (const c of list) rows.push(this.channelRow(c, c.id === selected))
-    this.channelRows.replaceChildren(...rows)
-    const btns = [...this.channelRows.querySelectorAll<HTMLElement>('.ch-row-btn')]
-    const current = Math.max(
-      0,
-      btns.findIndex((x) => x.getAttribute('aria-current') === 'true'),
+  private setOpen(key: string, open: boolean): void {
+    this.folders = { ...this.folders, [key]: open }
+    localStorage.setItem(FOLDERS_KEY, JSON.stringify(this.folders))
+    this.render()
+  }
+
+  private draw(): void {
+    const s = this.ctx.state
+    const sections = withBots(floorSections(floorChoices(s), sortBots(chatStore.bots), channelStore.onFloor('all'), this.showHidden))
+    const out: HTMLElement[] = [this.shortcuts()]
+    if (chatStore.error && !chatStore.bots.length) out.push(h('p', { class: 'ch-group-empty err' }, chatStore.error))
+    else if (!chatStore.loaded) out.push(h('p', { class: 'ch-group-empty' }, 'Carregando…'))
+    else for (const sec of sections) out.push(this.folder(sec))
+    this.nav.replaceChildren(...out)
+  }
+
+  // ---------- shortcuts ----------
+
+  private shortcuts(): HTMLElement {
+    const rows = threadRows(this.ctx.state)
+    const counts = inboxCounts(rows)
+    const unread = rows.reduce((n, r) => n + r.unread, 0)
+    const on = this.ctx.inbox()
+    return h(
+      'div',
+      { class: 'ch-shortcuts', role: 'list', 'aria-label': 'Atalhos' },
+      SHORTCUTS.map((sc) => {
+        const n = sc.filter === 'all' ? unread : counts[sc.filter]
+        return h(
+          'div',
+          { role: 'listitem' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: `ch-shortcut ch-nav-item sc-${sc.filter}`,
+              'data-focus-key': `sc:${sc.filter}`,
+              'aria-current': on === sc.filter ? 'true' : undefined,
+              'aria-label': n ? `${sc.label}, ${n}` : sc.label,
+              onclick: () => this.ctx.openInbox(sc.filter),
+            },
+            icon(sc.icon, 16),
+            h('span', { class: 'ch-shortcut-label' }, sc.label),
+            n ? h('span', { class: `ch-count c-${sc.filter}`, 'aria-hidden': 'true' }, badgeText(n)) : null,
+          ),
+        )
+      }),
     )
-    btns.forEach((x, i) => (x.tabIndex = i === current ? 0 : -1))
+  }
+
+  // ---------- one floor ----------
+
+  private folder(sec: FloorSection<Bot, Channel>): HTMLElement {
+    const s = this.ctx.state
+    const open = folderOpen(this.folders, sec.id, false)
+    const unread = sec.bots.reduce((n, b) => n + (b.hidden ? 0 : chatStore.unread(b.id)), 0) + sec.channels.reduce((n, c) => n + channelStore.unread(c.id), 0)
+    const states = sec.bots.filter((b) => !b.hidden).map((b) => botNow(s, b).state)
+    const live = states.includes('waiting') ? 'waiting' : states.includes('working') ? 'working' : states.includes('failed') ? 'failed' : null
+    const total = sec.bots.length + sec.channels.length
+    const head = h(
+      'div',
+      { class: 'ch-folder-head' },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ch-folder-btn ch-nav-item',
+          'data-focus-key': `floor:${sec.id}`,
+          'aria-expanded': String(open),
+          'aria-label': `${sec.name}${unread ? `, ${unread} não lidas` : ''}`,
+          onclick: () => this.setOpen(sec.id, !open),
+        },
+        h('span', { class: 'ch-chev', 'aria-hidden': 'true' }, icon('chevron', 14)),
+        h('span', { class: 'ch-folder-icon', 'aria-hidden': 'true' }, icon('folder', 17)),
+        h('span', { class: 'ch-folder-name' }, sec.name),
+        live ? h('span', { class: `ch-folder-live l-${live}`, 'aria-hidden': 'true' }) : null,
+        unread
+          ? h('span', { class: 'ch-unread', 'aria-hidden': 'true' }, badgeText(unread))
+          : !open && total
+            ? h('span', { class: 'ch-folder-count', 'aria-hidden': 'true' }, String(total))
+            : null,
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ch-folder-add',
+          tabindex: -1,
+          title: `Criar no andar ${sec.name}`,
+          'aria-label': `Criar no andar ${sec.name}`,
+          'aria-haspopup': 'menu',
+          onclick: (e: Event) => this.folderMenu(sec, e.currentTarget as HTMLElement),
+        },
+        icon('plus', 15),
+      ),
+    )
+    head.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      this.folderMenu(sec, { x: e.clientX, y: e.clientY })
+    })
+    const body = open ? [this.sub(sec, 'bots'), this.sub(sec, 'channels')] : []
+    return h(
+      'section',
+      {
+        class: `ch-folder${open ? ' open' : ''}`,
+        style: `--floor: ${floorTint(s, sec.id)}`,
+        'aria-label': sec.name,
+        'data-floor': sec.id,
+      },
+      head,
+      open ? h('div', { class: 'ch-folder-body' }, ...body) : null,
+    )
+  }
+
+  private folderMenu(sec: FloorSection<Bot, Channel>, at: HTMLElement | { x: number; y: number }): void {
+    const hasBots = botsOnFloor(chatStore.bots, sec.id, true).length > 0
+    const items: (MenuItem | 'sep')[] = [
+      { label: 'Novo bot neste andar', icon: 'bot', run: () => this.ctx.newBot(sec.id) },
+      hasBots
+        ? { label: 'Novo canal neste andar', icon: 'message', run: () => this.ctx.newChannel(sec.id) }
+        : { label: 'Novo canal neste andar', icon: 'message', hint: 'crie um bot antes', disabled: true },
+      'sep',
+      { label: 'Automações deste andar', icon: 'spark', run: () => this.ctx.openAutomations(sec.id) },
+    ]
+    showMenu(this.ctx.host, at, items, `Criar no andar ${sec.name}`)
+  }
+
+  /** "Bots" or "Canais" inside a floor: a folder of its own. */
+  private sub(sec: FloorSection<Bot, Channel>, kind: 'bots' | 'channels'): HTMLElement {
+    const key = `${sec.id}/${kind}`
+    const list = kind === 'bots' ? sec.bots : sec.channels
+    const open = folderOpen(this.folders, key, false)
+    const label = kind === 'bots' ? 'Bots' : 'Canais'
+    const rows: HTMLElement[] = []
+    if (open) {
+      const selected = this.ctx.selected()
+      if (kind === 'bots') for (const b of sec.bots) rows.push(this.botRow(b, b.id === selected))
+      else for (const c of sec.channels) rows.push(this.channelRow(c, c.id === selected))
+      if (kind === 'bots' && sec.hidden)
+        rows.push(
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'ch-show-hidden',
+              onclick: () => {
+                this.showHidden = !this.showHidden
+                this.render()
+              },
+            },
+            this.showHidden ? 'Esconder os escondidos' : sec.hidden === 1 ? 'Mostrar 1 escondido' : `Mostrar ${sec.hidden} escondidos`,
+          ),
+        )
+      if (kind === 'channels' && !list.length)
+        rows.push(
+          h(
+            'p',
+            { class: 'ch-folder-empty' },
+            h('button', { type: 'button', class: 'ch-link', onclick: () => this.ctx.newChannel(sec.id) }, '＋ Canal'),
+            ' junta bots do andar numa conversa.',
+          ),
+        )
+    }
+    return h(
+      'div',
+      { class: `ch-subfolder${open ? ' open' : ''}` },
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'ch-sub-btn ch-nav-item',
+          'data-focus-key': `sub:${key}`,
+          'aria-expanded': String(open),
+          onclick: () => this.setOpen(key, !open),
+        },
+        h('span', { class: 'ch-chev', 'aria-hidden': 'true' }, icon('chevron', 12)),
+        h('span', {}, label),
+        !open && list.length ? h('span', { class: 'ch-folder-count', 'aria-hidden': 'true' }, String(list.length)) : null,
+      ),
+      open ? h('div', { class: 'ch-rows', role: 'list', 'aria-label': `${label} de ${sec.name}` }, ...rows) : null,
+    )
+  }
+
+  // ---------- rows ----------
+
+  private botRow(b: Bot, on: boolean): HTMLElement {
+    const s = this.ctx.state
+    const now = botNow(s, b)
+    const last = chatStore.last(b.id)
+    const line = botStatusLine(b, now.agent, now.pending, nextAutomation(botAutomations(b.id, s.routines, chatStore.triggers)), Date.now(), last)
+    const unread = chatStore.unread(b.id)
+    // one line per bot; a second, in color, only when it needs a look (waiting, working, failed)
+    const loud = line.tone === 'wait' || line.tone === 'work' || line.tone === 'fail'
+    const btn = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ch-row-btn ch-nav-item',
+        'data-focus-key': b.id,
+        'aria-current': on ? 'true' : undefined,
+        'aria-label': `${b.name}${unread ? `, ${unread} não lidas` : ''}. ${line.text}`,
+        title: line.text,
+        onclick: () => this.ctx.select(b.id),
+      },
+      botAvatar(b, now.state, 24),
+      h(
+        'span',
+        { class: 'ch-row-main' },
+        h(
+          'span',
+          { class: 'ch-row-top' },
+          h('span', { class: 'ch-row-name' }, b.pinned ? h('span', { class: 'ch-pin', title: 'Fixado', 'aria-hidden': 'true' }, '•') : null, b.name),
+          unread ? h('span', { class: 'ch-unread', 'aria-hidden': 'true' }, badgeText(unread)) : last ? h('span', { class: 'ch-row-time' }, listTime(last.t)) : null,
+        ),
+        loud ? h('span', { class: `ch-row-status tone-${line.tone}` }, line.text) : null,
+      ),
+    )
+    btn.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      this.menu(b, { x: e.clientX, y: e.clientY })
+    })
+    btn.addEventListener('keydown', (e) => {
+      if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+        e.preventDefault()
+        this.menu(b, btn)
+      }
+    })
+    const more = h(
+      'button',
+      {
+        type: 'button',
+        class: 'ch-row-more',
+        tabindex: -1,
+        title: 'Mais ações',
+        'aria-label': `Mais ações de ${b.name}`,
+        onclick: () => this.menu(b, more),
+      },
+      h('span', { 'aria-hidden': 'true' }, '⋯'),
+    )
+    const row = h(
+      'div',
+      {
+        class: `ch-row${on ? ' on' : ''}${unread ? ' unread' : ''}${b.hidden ? ' is-hidden' : ''}`,
+        role: 'listitem',
+        draggable: 'true',
+        'data-id': b.id,
+      },
+      btn,
+      more,
+    )
+    this.dragHandlers(row, b)
+    return row
   }
 
   private channelRow(c: Channel, on: boolean): HTMLElement {
@@ -217,10 +408,11 @@ export class ChatSidebar {
       'button',
       {
         type: 'button',
-        class: 'ch-row-btn',
+        class: 'ch-row-btn ch-nav-item',
         'data-focus-key': c.id,
         'aria-current': on ? 'true' : undefined,
         'aria-label': `Canal ${c.name}${unread ? `, ${unread} não lidas` : ''}. ${line}`,
+        title: line,
         onclick: () => this.ctx.select(c.id),
       },
       h('span', { class: 'ch-row-hash', 'aria-hidden': 'true' }, '#'),
@@ -231,13 +423,7 @@ export class ChatSidebar {
           'span',
           { class: 'ch-row-top' },
           h('span', { class: 'ch-row-name' }, c.name),
-          last ? h('span', { class: 'ch-row-time' }, listTime(last.t)) : null,
-        ),
-        h(
-          'span',
-          { class: 'ch-row-bottom' },
-          h('span', { class: 'ch-row-status tone-last' }, line),
-          unread ? h('span', { class: 'ch-unread', 'aria-hidden': 'true' }, badgeText(unread)) : null,
+          unread ? h('span', { class: 'ch-unread', 'aria-hidden': 'true' }, badgeText(unread)) : last ? h('span', { class: 'ch-row-time' }, listTime(last.t)) : null,
         ),
       ),
     )
@@ -263,12 +449,28 @@ export class ChatSidebar {
       },
       h('span', { 'aria-hidden': 'true' }, '⋯'),
     )
-    return h(
-      'div',
-      { class: `ch-row ch-row-channel${on ? ' on' : ''}${unread ? ' unread' : ''}`, role: 'listitem', 'data-id': c.id },
-      btn,
-      more,
-    )
+    return h('div', { class: `ch-row ch-row-channel${on ? ' on' : ''}${unread ? ' unread' : ''}`, role: 'listitem', 'data-id': c.id }, btn, more)
+  }
+
+  /** ← closes a folder (or goes up to it), → opens it: the tree keys. */
+  private onTreeKey(e: KeyboardEvent): void {
+    if ((e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.metaKey || e.ctrlKey) return
+    const t = e.target as HTMLElement
+    const folderBtn = t.closest<HTMLElement>('.ch-folder-btn, .ch-sub-btn')
+    if (folderBtn) {
+      const open = folderBtn.getAttribute('aria-expanded') === 'true'
+      if ((e.key === 'ArrowRight') !== open) {
+        e.preventDefault()
+        e.stopPropagation()
+        folderBtn.click()
+      }
+      return
+    }
+    if (e.key === 'ArrowLeft' && t.closest('.ch-row')) {
+      e.preventDefault()
+      e.stopPropagation()
+      t.closest('.ch-subfolder')?.querySelector<HTMLElement>('.ch-sub-btn')?.focus()
+    }
   }
 
   private channelMenu(c: Channel, at: HTMLElement | { x: number; y: number }): void {
@@ -295,132 +497,7 @@ export class ChatSidebar {
     showMenu(this.ctx.host, at, items, `Ações de #${c.name}`)
   }
 
-  private visibleBots(): Bot[] {
-    const q = this.search.value.trim().toLocaleLowerCase('pt-BR')
-    const list = sortBots(botsOnFloor(chatStore.bots, this.ctx.floor(), this.showHidden))
-    return q ? list.filter((b) => b.name.toLocaleLowerCase('pt-BR').includes(q)) : list
-  }
-
-  private drawBots(): void {
-    const s = this.ctx.state
-    const bots = this.visibleBots()
-    const hidden = botsOnFloor(chatStore.bots, this.ctx.floor(), true).filter((b) => b.hidden).length
-    const rows: HTMLElement[] = []
-    if (chatStore.error && !chatStore.bots.length) {
-      rows.push(h('p', { class: 'ch-group-empty err' }, chatStore.error))
-    } else if (!chatStore.loaded) {
-      rows.push(h('p', { class: 'ch-group-empty' }, 'Carregando…'))
-    } else if (!bots.length) {
-      rows.push(
-        h(
-          'p',
-          { class: 'ch-group-empty' },
-          this.search.value.trim() ? 'Nenhum bot com esse nome.' : chatStore.bots.length ? 'Nenhum bot neste andar.' : 'Nenhum bot ainda.',
-        ),
-      )
-    }
-    const selected = this.ctx.selected()
-    for (const b of bots) {
-      const agent = botAgent(s, b)
-      const pending = botPending(s, b)
-      const last = chatStore.last(b.id)
-      const line = botStatusLine(b, agent, pending, nextAutomation(botAutomations(b.id, s.routines, chatStore.triggers)), Date.now(), last)
-      const unread = chatStore.unread(b.id)
-      const btn = h(
-        'button',
-        {
-          type: 'button',
-          class: 'ch-row-btn',
-          'data-focus-key': b.id,
-          'aria-current': b.id === selected ? 'true' : undefined,
-          'aria-label': `${b.name}${unread ? `, ${unread} não lidas` : ''}. ${line.text}`,
-          onclick: () => this.ctx.select(b.id),
-        },
-        botAvatar(b, botState(b, agent, pending), 38),
-        h(
-          'span',
-          { class: 'ch-row-main' },
-          h(
-            'span',
-            { class: 'ch-row-top' },
-            h(
-              'span',
-              { class: 'ch-row-name' },
-              b.pinned ? h('span', { class: 'ch-pin', title: 'Fixado', 'aria-hidden': 'true' }, '•') : null,
-              b.name,
-            ),
-            last ? h('span', { class: 'ch-row-time' }, listTime(last.t)) : null,
-          ),
-          h(
-            'span',
-            { class: 'ch-row-bottom' },
-            h('span', { class: `ch-row-status tone-${line.tone}` }, line.text),
-            unread ? h('span', { class: 'ch-unread', 'aria-hidden': 'true' }, badgeText(unread)) : null,
-          ),
-        ),
-      )
-      btn.addEventListener('contextmenu', (e) => {
-        e.preventDefault()
-        this.menu(b, { x: e.clientX, y: e.clientY })
-      })
-      btn.addEventListener('keydown', (e) => {
-        if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
-          e.preventDefault()
-          this.menu(b, btn)
-        }
-      })
-      const more = h(
-        'button',
-        {
-          type: 'button',
-          class: 'ch-row-more',
-          tabindex: -1,
-          title: 'Mais ações',
-          'aria-label': `Mais ações de ${b.name}`,
-          onclick: () => this.menu(b, more),
-        },
-        h('span', { 'aria-hidden': 'true' }, '⋯'),
-      )
-      const row = h(
-        'div',
-        {
-          class: `ch-row${b.id === selected ? ' on' : ''}${unread ? ' unread' : ''}${b.hidden ? ' is-hidden' : ''}`,
-          role: 'listitem',
-          draggable: 'true',
-          'data-id': b.id,
-        },
-        btn,
-        more,
-      )
-      this.dragHandlers(row, b)
-      rows.push(row)
-    }
-    if (hidden) {
-      rows.push(
-        h(
-          'button',
-          {
-            type: 'button',
-            class: 'ch-show-hidden',
-            onclick: () => {
-              this.showHidden = !this.showHidden
-              this.render()
-            },
-          },
-          this.showHidden ? 'Esconder os escondidos' : hidden === 1 ? 'Mostrar 1 escondido' : `Mostrar ${hidden} escondidos`,
-        ),
-      )
-    }
-    this.botsEl.replaceChildren(...rows)
-    const btns = [...this.botsEl.querySelectorAll<HTMLElement>('.ch-row-btn')]
-    const current = Math.max(
-      0,
-      btns.findIndex((x) => x.getAttribute('aria-current') === 'true'),
-    )
-    btns.forEach((x, i) => (x.tabIndex = i === current ? 0 : -1))
-  }
-
-  // ---------- drag to reorder ----------
+  // ---------- drag to reorder (inside a floor) ----------
 
   private dragHandlers(row: HTMLElement, b: Bot): void {
     row.addEventListener('dragstart', (e) => {
@@ -432,10 +509,15 @@ export class ChatSidebar {
     row.addEventListener('dragend', () => {
       this.dragId = null
       row.classList.remove('dragging')
-      for (const r of this.botsEl.querySelectorAll('.drop-before, .drop-after')) r.classList.remove('drop-before', 'drop-after')
+      for (const r of this.nav.querySelectorAll('.drop-before, .drop-after')) r.classList.remove('drop-before', 'drop-after')
+      if (this.dirty) {
+        this.dirty = false
+        this.render()
+      }
     })
     row.addEventListener('dragover', (e) => {
-      if (!this.dragId || this.dragId === b.id) return
+      const dragged = chatStore.bot(this.dragId)
+      if (!dragged || dragged.id === b.id || dragged.floor !== b.floor) return
       e.preventDefault()
       const r = row.getBoundingClientRect()
       const after = e.clientY > r.top + r.height / 2
@@ -461,6 +543,7 @@ export class ChatSidebar {
       const bot = chatStore.bot(c.id)
       if (bot) bot.order = c.order
     }
+    this.dragId = null
     this.render()
     try {
       await Promise.all(changes.map((c) => window.office.setBotFlags(c.id, { order: c.order })))
@@ -541,64 +624,5 @@ export class ChatSidebar {
     } catch (err) {
       this.ctx.toast(chatError(err), 'err')
     }
-  }
-
-  // ---------- search ----------
-
-  private onSearch(): void {
-    clearTimeout(this.searchTimer)
-    const q = this.search.value.trim()
-    keepFocus(this.botsEl, () => this.drawBots())
-    if (q.length < 2) {
-      this.hits = null
-      this.hitsEl.hidden = true
-      this.hitsEl.replaceChildren()
-      return
-    }
-    const token = ++this.searchToken
-    this.searchTimer = window.setTimeout(async () => {
-      const floor = this.ctx.floor()
-      try {
-        const hits = await window.office.searchBots(q, floor === 'all' ? undefined : floor)
-        if (token !== this.searchToken) return
-        this.hits = hits
-      } catch (err) {
-        if (token !== this.searchToken) return
-        this.hits = []
-        this.hitsEl.hidden = false
-        this.hitsEl.replaceChildren(h('p', { class: 'ch-group-empty err' }, chatError(err)))
-        return
-      }
-      this.drawHits()
-    }, SEARCH_MS)
-  }
-
-  private drawHits(): void {
-    const hits = this.hits ?? []
-    this.hitsEl.hidden = false
-    this.hitsEl.replaceChildren(
-      h('div', { class: 'ch-group-title' }, h('span', {}, 'Nas conversas')),
-      hits.length
-        ? h(
-            'div',
-            { class: 'ch-hit-list' },
-            hits.slice(0, 30).map((hit) => {
-              const b = chatStore.bot(hit.threadId)
-              const c = b ? undefined : channelStore.channel(hit.threadId)
-              return h(
-                'button',
-                { type: 'button', class: 'ch-hit-btn', onclick: () => this.ctx.select(hit.threadId, hit.item.id) },
-                h(
-                  'span',
-                  { class: 'ch-hit-top' },
-                  h('b', {}, b?.name ?? (c ? `#${c.name}` : 'Canal')),
-                  h('span', { class: 'ch-row-time' }, listTime(hit.item.t)),
-                ),
-                h('span', { class: 'ch-hit-text' }, itemPreview(hit.item)),
-              )
-            }),
-          )
-        : h('p', { class: 'ch-group-empty' }, 'Nada nas conversas com essa busca.'),
-    )
   }
 }

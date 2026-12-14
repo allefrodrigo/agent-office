@@ -1,10 +1,11 @@
 import './chat.css'
 import { botsOnFloor, snippet, sortBots, threadMarkdown } from '@shared/bots-view'
+import type { InboxFilter } from '@shared/chat-nav'
 import { exportFileName } from '@shared/export-md'
 import { BOT_LIMITS, type Bot, type Channel, type ThreadItem } from '@shared/types'
 import type { State } from '../../state'
 import { announce, modalA11y } from '../a11y'
-import { h, icon } from '../dom'
+import { h } from '../dom'
 import { saveMarkdown } from '../export'
 import { confirmDialog, modal } from '../modals'
 import { OPEN_AGENT_EVENT, openAgentPanel } from '../meetings/office'
@@ -15,10 +16,14 @@ import { ChannelHeader } from './channels/header'
 import { channelStore } from './channels/store'
 import { ConnectionsView } from './connections'
 import { ChatHeader, type HeaderScreen } from './header'
+import { InboxView } from './inbox'
+import { BotInspector } from './inspector'
 import { closeMenu } from './menu'
 import { botForm, botGallery } from './new-bot'
 import { OPEN_CHAT_EVENT, type OpenChatDetail } from './open'
+import { CommandPalette } from './palette'
 import { ProfilePanel } from './profile'
+import { RunsStrip } from './runs'
 import { ChatSidebar } from './sidebar'
 import { chatStore } from './store'
 import { Composer } from './composer'
@@ -28,15 +33,18 @@ import { botAgent, chatError, floorName, type Toast } from './util'
 export { openChat, OPEN_CHAT_EVENT } from './open'
 export { chatStore } from './store'
 
-// Chat dos bots (CB-08 a CB-10, canais no CB-20): tela cheia no molde da sala de reunião. À
-// esquerda os bots e os canais do andar, no centro o fio com a caixa de mensagem, à direita (ⓘ) o
-// perfil do bot. Esc fecha; abre no último fio visto. Docs: docs/prd/chat-de-bots.md
-// ("Experiência", "Canais").
+// Chat dos bots (CB-08 a CB-10, canais no CB-20, navegação nova na beta.15): tela cheia no molde
+// da sala de reunião. À esquerda os andares como pastas, com os bots e os canais de cada um; no
+// centro o fio (com a faixa das últimas rodadas) ou a caixa de Novidades de todos os andares; à
+// direita (ⓘ) o resumo do bot, que abre o perfil completo. ⌘K abre "Ir para…". Esc fecha; abre no
+// último fio visto. Docs: docs/prd/chat-de-bots.md ("Experiência", "Layout", "Canais").
 
 /** localStorage: the last thread seen, where the Chat opens. */
 const LAST_KEY = 'agent-office:chat-last'
-/** localStorage: '1' when the profile panel was left open. */
-const PROFILE_KEY = 'agent-office:chat-profile'
+/** localStorage: 'off' when the right column (the bot's summary) was closed; open by default. */
+const SIDE_KEY = 'agent-office:chat-side'
+/** LAST_KEY's value when Novidades was the last thing seen. */
+const INBOX_ID = 'novidades'
 /** Reading marks the thread read after this long at the bottom. */
 const READ_MS = 700
 /** "Ver o log completo" shows the newest entries. */
@@ -84,7 +92,9 @@ export function mountChat(root: HTMLElement, state: State, opts: ChatOptions): v
   window.addEventListener(OPEN_AGENT_EVENT, () => screen?.close())
 }
 
-type Mode = 'thread' | 'gallery' | 'form' | 'empty-floor' | 'error' | 'automations' | 'connections'
+type Mode = 'thread' | 'gallery' | 'form' | 'inbox' | 'error' | 'automations' | 'connections'
+/** The right column: off, the bot's summary, or its full profile (the form). */
+type Side = 'off' | 'inspector' | 'profile'
 
 function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, threadId?: string): void {
   if (screen) {
@@ -95,7 +105,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   let floor = opts.currentFloor()
   let selected: string | null = null
   let mode: Mode = 'thread'
-  let profileOpen = localStorage.getItem(PROFILE_KEY) === '1'
+  let side: Side = localStorage.getItem(SIDE_KEY) === 'off' ? 'off' : 'inspector'
   let closed = false
   let readTimer = 0
   let frame = 0
@@ -141,20 +151,36 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     editBot: (id) =>
       void select(id).then(() => {
         if (selected !== id || mode !== 'thread') return
-        setProfile(true)
+        setSide('profile')
         profile.showConnections()
       }),
   })
+  /** "＋ Novo bot" lands on this floor (the folder's "＋"), or on the floor in use. */
+  const newBotOn = (f?: string) => {
+    if (f) floor = f
+    showGallery()
+  }
+  const newChannelOn = (f?: string) => {
+    if (f) floor = f
+    showChannelForm()
+  }
+  /** Automações from the footer show every floor; from a folder, that floor. */
+  const automationsOn = (f?: string) => {
+    floor = f ?? 'all'
+    void showAutomations()
+  }
+  const connectionsAll = () => {
+    floor = 'all'
+    void showConnections()
+  }
   const sidebar = new ChatSidebar({
     ...ctx,
     host: box,
     // a bot row is "current" only while its thread is on screen
     selected: () => (mode === 'thread' ? selected : null),
-    floor: () => floor,
-    setFloor: (f) => setFloor(f),
     select: (id, itemId) => void select(id, itemId),
-    newBot: () => void showGallery(),
-    newChannel: () => showChannelForm(),
+    newBot: newBotOn,
+    newChannel: newChannelOn,
     editChannel: (id) => {
       const c = channelStore.channel(id)
       if (c) showChannelForm(c)
@@ -162,9 +188,36 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     removed: (id) => {
       if (id === selected && mode === 'thread') pickFirst()
     },
-    openAutomations: () => void showAutomations(),
-    openConnections: () => void showConnections(),
+    openInbox: (f) => void showInbox(f),
+    inbox: () => (mode === 'inbox' ? inbox.current : null),
+    openAutomations: automationsOn,
+    openConnections: connectionsAll,
     screen: () => (mode === 'automations' || mode === 'connections' ? mode : null),
+    openPalette: () => palette.open(),
+  })
+  const inbox = new InboxView({
+    ...ctx,
+    open: (id) => void select(id),
+    filtered: () => sidebar.render(),
+  })
+  const palette = new CommandPalette({
+    ...ctx,
+    // inside the screen, where the --ch-* colors live
+    host: box,
+    select: (id, itemId) => void select(id, itemId),
+    openInbox: (f) => void showInbox(f),
+    openAutomations: automationsOn,
+    openConnections: connectionsAll,
+    newBot: newBotOn,
+    revealFloor: (f) => sidebar.revealFloor(f),
+  })
+  const runs = new RunsStrip((cell) => {
+    const b = bot()
+    if (b && cell.threadId === b.id) {
+      void thread.reveal(cell.itemId).then((found) => {
+        if (!found) toast('Essa rodada não está mais no fio.')
+      })
+    } else void select(cell.threadId, cell.itemId)
   })
   const channelHeader = new ChannelHeader({
     ...ctx,
@@ -198,8 +251,8 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     host: box,
     bot,
     screen: () => headerScreen(),
-    profileOpen: () => profileOpen && mode === 'thread',
-    toggleProfile: () => setProfile(!profileOpen),
+    profileOpen: () => side !== 'off' && mode === 'thread',
+    toggleProfile: () => void toggleSide(),
     runNow: () => void runNow(),
     newConversation: () => void newConversation(),
     showInOffice: () => showInOffice(),
@@ -247,12 +300,23 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
         if (!found) toast('Essa rodada não está mais no fio.')
       })
     },
-    close: () => setProfile(false),
+    close: () => void backToSummary(),
     editAutomation: (target) => void showAutomations(target),
   })
+  const inspector = new BotInspector({
+    ...ctx,
+    runNow: () => void runNow(),
+    editProfile: () => setSide('profile'),
+    reveal: (itemId) => {
+      void thread.reveal(itemId).then((found) => {
+        if (!found) toast('Essa rodada não está mais no fio.')
+      })
+    },
+    close: () => setSide('off'),
+  })
 
-  main.append(header.el, channelHeader.el, center)
-  box.append(sidebar.el, main, profile.el)
+  main.append(header.el, runs.el, channelHeader.el, center)
+  box.append(sidebar.el, main, inspector.el, profile.el)
   modalA11y(el, box, sidebar.heading)
   root.append(el)
 
@@ -275,11 +339,25 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   })
 
   // ---------- what the center shows ----------
-  function setProfile(open: boolean): void {
-    profileOpen = open
-    localStorage.setItem(PROFILE_KEY, open ? '1' : '0')
+  function setSide(next: Side): void {
+    side = next
+    localStorage.setItem(SIDE_KEY, next === 'off' ? 'off' : 'on')
     syncProfile()
     renderHeader()
+  }
+
+  /** ⓘ: the right column comes and goes (a profile with changes asks first). */
+  async function toggleSide(): Promise<void> {
+    if (side === 'off') return setSide('inspector')
+    if (side === 'profile' && profile.hasChanges && !(await discardProfile())) return
+    setSide('off')
+  }
+
+  /** The profile's ✕: back to the summary (a profile with changes asks first). */
+  async function backToSummary(): Promise<void> {
+    if (profile.hasChanges && !(await discardProfile())) return
+    profile.show(undefined)
+    setSide('inspector')
   }
 
   /** A channel's thread swaps the bot's header for the channel's. */
@@ -290,13 +368,17 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     center.classList.toggle('is-channel', showChannel)
     if (showChannel) channelHeader.render()
     else header.render()
+    runs.render(mode === 'thread' && !showChannel ? bot() : undefined)
   }
 
   function syncProfile(): void {
-    const show = profileOpen && mode === 'thread' && !!bot()
-    profile.el.hidden = !show
+    const b = mode === 'thread' ? bot() : undefined
+    const show = side !== 'off' && !!b
+    inspector.el.hidden = !(show && side === 'inspector')
+    profile.el.hidden = !(show && side === 'profile')
     box.classList.toggle('with-profile', show)
-    if (show) profile.show(bot())
+    if (show && side === 'inspector') inspector.show(b)
+    else if (show) profile.show(b)
   }
 
   function showCenter(next: Mode, ...children: HTMLElement[]): void {
@@ -344,7 +426,20 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     const where = floor === 'all' ? 'de todos os andares' : `do andar ${floorName(state, floor)}`
     if (mode === 'automations') return { title: 'Automações', sub: `A agenda e os eventos dos bots ${where}.`, icon: 'spark' }
     if (mode === 'connections') return { title: 'Conexões', sub: 'Os servidores MCP que cada bot enxerga.', icon: 'plug' }
+    if (mode === 'inbox')
+      return { title: 'Novidades', sub: 'O que cada bot disse por último, em todos os andares.', icon: 'inbox' }
     return null
+  }
+
+  /** Novidades: the last word of every bot and channel, on one of its tabs. */
+  async function showInbox(filter: InboxFilter): Promise<void> {
+    if (closed || !(await leaveAutomations())) return
+    if (mode === 'thread' && profile.hasChanges && !(await discardProfile())) return
+    localStorage.setItem(LAST_KEY, INBOX_ID)
+    showCenter('inbox', inbox.el)
+    inbox.show(filter)
+    sidebar.render()
+    inbox.focus()
   }
 
   /** An automation form with changes is open: leaving it asks first. */
@@ -407,30 +502,6 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     }
   }
 
-  function showEmptyFloor(): void {
-    selected = null
-    showCenter(
-      'empty-floor',
-      h(
-        'div',
-        { class: 'ch-empty ch-empty-floor' },
-        h('p', { class: 'ch-empty-title' }, `Nenhum bot no andar ${floorName(state, floor)}.`),
-        h('p', {}, 'Crie um aqui, ou veja os bots de todos os andares.'),
-        h(
-          'div',
-          { class: 'ch-suggestions' },
-          h(
-            'button',
-            { type: 'button', class: 'btn ch-btn-accent', onclick: () => showGallery() },
-            icon('plus', 15),
-            'Novo bot neste andar',
-          ),
-          h('button', { type: 'button', class: 'btn', onclick: () => setFloor('all') }, 'Todos os andares'),
-        ),
-      ),
-    )
-  }
-
   function showError(): void {
     selected = null
     showCenter(
@@ -445,27 +516,25 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     )
   }
 
-  /** The first bot of the floor, or the right empty state. */
+  /** The first bot of the floor in use (else of any floor), or Novidades, or the gallery. */
   function pickFirst(): void {
     if (chatStore.error && !chatStore.bots.length) return showError()
     if (!chatStore.loaded) return showCenter('thread', h('div', { class: 'ch-empty' }, h('p', {}, 'Carregando os bots…')))
     if (!chatStore.bots.length) return showGallery(true)
-    const first = sortBots(botsOnFloor(chatStore.bots, floor))[0]
+    const first = sortBots(botsOnFloor(chatStore.bots, floor))[0] ?? sortBots(botsOnFloor(chatStore.bots, 'all'))[0]
     if (first) return void select(first.id)
-    showEmptyFloor()
+    void showInbox('all')
   }
 
+  /** The floor picker of Automações (the sidebar shows every floor and has none). */
   function setFloor(f: string): void {
     floor = f
-    const on = bot() ?? channel()
-    if (mode === 'thread' && on && (f === 'all' || on.floor === f)) return sidebar.render()
-    if (mode === 'form' || mode === 'gallery') return sidebar.render()
     if (mode === 'automations' || mode === 'connections') {
       sidebar.render()
       header.render()
       return mode === 'automations' ? automations.refresh() : connections.refresh()
     }
-    pickFirst()
+    sidebar.render()
   }
 
   async function select(id: string, itemId?: string): Promise<void> {
@@ -481,7 +550,8 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
       toast('Esse fio não existe mais.', 'err')
       return pickFirst()
     }
-    if (floor !== 'all' && target.floor !== floor) floor = target.floor
+    // the floor in use follows the thread: "＋ Novo bot" and "＋ Canal" land there
+    floor = target.floor
     const changed = id !== selected || mode !== 'thread'
     selected = id
     localStorage.setItem(LAST_KEY, id)
@@ -619,8 +689,10 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     renderHeader()
     composer.sync()
     if (!profile.el.hidden) profile.show(bot())
+    if (!inspector.el.hidden) inspector.show(bot())
     if (mode === 'automations') automations.refresh()
     else if (mode === 'connections') connections.refresh()
+    else if (mode === 'inbox') inbox.refresh()
   })
   const offChannels = channelStore.on(() => {
     if (closed) return
@@ -628,9 +700,12 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     sidebar.render()
     renderHeader()
     composer.sync()
+    if (mode === 'inbox') inbox.refresh()
   })
   const offItems = chatStore.onItem((threadId, item, added) => {
-    if (closed || threadId !== selected || mode !== 'thread') return
+    if (closed) return
+    inbox.itemArrived(threadId, item)
+    if (threadId !== selected || mode !== 'thread') return
     thread.add(item)
     if (added && (item.kind === 'bot' || item.kind === 'approval')) {
       const what = item.kind === 'bot' ? snippet(item.text, 160) : `pede você: ${snippet(item.request.title, 120)}`
@@ -651,7 +726,9 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
       if (mode === 'thread') thread.refresh()
       // the routines live in the office's state: the screen and the profile follow them
       if (mode === 'automations') automations.refresh()
+      if (mode === 'inbox') inbox.refresh()
       if (!profile.el.hidden) profile.refresh()
+      if (!inspector.el.hidden) inspector.show(bot())
     })
   })
   const onVisible = () => {
@@ -666,6 +743,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     if (!(await leaveAutomations())) return
     closed = true
     screen = null
+    palette.close()
     automations.dispose()
     clearTimeout(readTimer)
     cancelAnimationFrame(frame)
@@ -691,7 +769,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
       thread.openSearch()
     } else if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'k') {
       e.preventDefault()
-      sidebar.focusSearch()
+      palette.toggle()
     }
     e.stopPropagation()
   })
@@ -709,10 +787,11 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   void chatStore.start().then(async () => {
     if (closed) return
     const target = threadId ?? localStorage.getItem(LAST_KEY)
+    if (!threadId && target === INBOX_ID && chatStore.bots.length) return void showInbox('all')
     // a channel's id waits for the channels; a bot's opens at once
     const on = chatStore.bot(target) ?? (target ? await findChannel(target) : undefined)
     if (closed) return
-    if (on && (threadId || floor === 'all' || on.floor === floor)) void select(on.id)
+    if (on) void select(on.id)
     else if (threadId) {
       toast('Esse fio não existe mais.', 'err')
       pickFirst()

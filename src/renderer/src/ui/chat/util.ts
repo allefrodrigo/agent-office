@@ -1,5 +1,8 @@
+import { botState, type BotState } from '@shared/bots-view'
+import { floorColor, readableOn } from '@shared/chat-nav'
 import { BOT_GROUND_FLOOR, type AgentSummary, type Bot, type PermissionRequest } from '@shared/types'
 import type { State } from '../../state'
+import { h } from '../dom'
 import { cleanError } from '../modals'
 
 // What every part of the Chat screen shares: the error text, floors, the bot's agent and requests.
@@ -34,6 +37,34 @@ export function floorName(state: State, floor: string): string {
 /** Every floor a bot can live on: the ground floor and the project floors, in elevator order. */
 export function floorChoices(state: State): { id: string; name: string }[] {
   return [{ id: BOT_GROUND_FLOOR, name: 'Térreo' }, ...state.settings.projects.map((p) => ({ id: p.id, name: p.name }))]
+}
+
+/** The Chat's sidebar background (--ch-side): floor colors are made to show on it. */
+const SIDE_BG = '#16171b'
+
+/** The floor's color (brand or palette), lightened until it shows on the dark Chat (3:1). */
+export function floorTint(state: State, floor: string): string {
+  return readableOn(floorColor(state.settings.projects, floor), SIDE_BG, 3)
+}
+
+/** A small chip with the floor's dot and name (inbox cards, the palette, the inspector). */
+export function floorChip(state: State, floor: string): HTMLElement {
+  return h(
+    'span',
+    { class: 'ch-floor-chip', style: `--floor: ${floorTint(state, floor)}` },
+    h('span', { class: 'ch-floor-dot', 'aria-hidden': 'true' }),
+    floorName(state, floor),
+  )
+}
+
+/** The bot's agent, its requests waiting for the player and the avatar's state, in one read. */
+export function botNow(
+  state: State,
+  bot: Bot,
+): { agent: AgentSummary | undefined; pending: PermissionRequest[]; state: BotState } {
+  const agent = botAgent(state, bot)
+  const pending = botPending(state, bot)
+  return { agent, pending, state: botState(bot, agent, pending) }
 }
 
 /** The office agent running the bot now. */

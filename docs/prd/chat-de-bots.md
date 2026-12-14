@@ -110,47 +110,46 @@ Medidas nos testes, no `npm run demo` e no `npm run bench`, como no resto do pro
 - **Notificação do sistema:** clicar abre o fio do bot.
 - **Escritório:** clicar na etiqueta "bot" de um agente abre o fio dele.
 
-Esc fecha. O Chat abre no último fio visto.
+Esc fecha. O Chat abre no último fio visto (ou em Novidades, se foi a última tela). ⌘K abre "Ir para…".
 
 ### Layout
 
 Visual próprio, mais sóbrio que o escritório: quase preto, tipografia grande, balões arredondados. Os tokens ficam em `.chat-screen`, sem mexer nos do app.
 
+Desde a 0.4.0-beta.15 são três colunas: os andares como pastas, o fio (ou Novidades) e o resumo do bot.
+
 ```
-┌──────────────────────────┬──────────────────────────────────────────────────┐
-│  Andar: Agent Office ▾  ✎│ ▣ Chefe de gabinete            Sonnet ▾   ⓘ  ⋯   │
-│ ⌕ Buscar                 │                                                  │
-│                          │                 Hoje 07:30                       │
-│ BOTS                   ⠿ │ ╭──────────────────────────────────────────────╮ │
-│ ▣ Chefe de gabinete  agora│ │ Três coisas pedem você hoje: …               │ │
-│   Esperando seu sim  ●   │ ╰──────────────────────────────────────────────╯ │
-│ ▣ Triagem do quadro      │ ╭ Aprovação ───────────────────────────────────╮ │
-│   A cada 30 min          │ │ Mover AO-31 para Fazendo e chamar o Turing   │ │
-│ ▣ Caçador de bugs        │ │ [Permitir]  [Negar…]                          │ │
-│   Quando nasce um bug    │ ╰──────────────────────────────────────────────╯ │
-│ ▣ Relator da semana      │                                  ╭────────────╮  │
-│   Sextas às 17:00        │                                  │ Pode mover │  │
-│                          │                                  ╰────────────╯  │
-│ CANAIS                   │ ╭──────────────────────────────────────────────╮ │
-│ # agent-office           │ │ Movi o AO-31 e o Turing começou.             │ │
-│ # lançamento         2   │ ╰──────────────────────────────────────────────╯ │
-│                          │                                                  │
-│ ⚡ Automações             │ ╭──────────────────────────────────────────────╮ │
-│ ⧉ Conexões               │ │ 📎  Mensagem para Chefe de gabinete    🎙  ➤ │ │
-│ ＋ Novo bot               │ ╰──────────────────────────────────────────────╯ │
-└──────────────────────────┴──────────────────────────────────────────────────┘
+┌────────────────────────┬─────────────────────────────────────────┬──────────────────────┐
+│ Chat                   │ ▣ Vigia da API        Sonnet ▾  ⓘ ⋯ ✕  │ ▣                  ✕ │
+│ ⌕ Ir para…          ⌘K │ Últimas rodadas ■■■■■■■■  13 de 14 ·16:15│ Vigia da API         │
+│ ✉ Novidades          3 │─────────────────────────────────────────│ ● Foodwise           │
+│ 🔔 Esperando você     1 │ ╭─────────────────────────────────────╮ │ Agenda   a cada 2 h  │
+│ ▷ Rodando agora        │ │ Abri um ticket novo: …              │ │ Próxima  em 1h40     │
+│ ▾ 📁 Foodwise        ＋ │ ╰─────────────────────────────────────╯ │ Modelo   Sonnet      │
+│   ▾ BOTS               │                                         │ Conexões office + …  │
+│     ▣ Supervisor  12:18│                                         │ Gasto    US$ 0,57    │
+│     ▣ Vigia da API 16:15│                                         │ Memória  4,2 de 16 KB│
+│   ▾ CANAIS             │                                         │ [ ▷ Rodar agora    ] │
+│     # foodwise         │                                         │ [ ⏸ Pausar automaç.] │
+│ ▸ 📁 Agent Office    2 │ ╭─────────────────────────────────────╮ │   ✎ Editar perfil    │
+│ ⚡ Automações  ⧉ Conexões│ │ 📎  Mensagem para Vigia da API  🎙 ➤ │ │                      │
+│ ＋ Novo bot             │ ╰─────────────────────────────────────╯ │                      │
+└────────────────────────┴─────────────────────────────────────────┴──────────────────────┘
 ```
 
-- **Barra lateral:** seletor de andar (o Chat mostra os bots e canais de um andar; "Todos" junta tudo), busca, **Bots**, **Canais**, e no pé **Automações**, **Conexões** e **Novo bot**.
-- **Linha de bot:** avatar, nome, hora da última mensagem e uma linha de estado, nesta ordem de prioridade:
+- **Barra lateral:** "Ir para…" (⌘K), os atalhos **Novidades**, **Esperando você** e **Rodando agora** (cada um abre uma aba de Novidades, com o número ao lado), e cada andar **com bots** como uma pasta que abre e fecha, na cor do andar (a cor da marca; sem marca, uma da paleta pela ordem do elevador; cores escuras são clareadas até 3:1 no fundo do Chat). Andar sem bot não aparece. Dentro de cada pasta, **Bots** e **Canais**, que também fecham. O "＋" da pasta cria um bot ou um canal ali, ou abre as Automações do andar. O que fica aberto ou fechado vale para a próxima vez. No pé, **Automações**, **Conexões** e **Novo bot**. ← e → fecham e abrem as pastas pelo teclado.
+- **Linha de bot:** uma linha só (avatar, nome e a hora ou as não lidas). Uma segunda linha, colorida, aparece só quando o bot pede atenção, nesta ordem de prioridade:
   1. "Esperando seu sim" (pedido pendente), com ponto âmbar.
   2. "Trabalhando · Lendo app.ts" enquanto roda.
   3. "Falhou às 09:00" se a última rodada falhou, em vermelho.
-  4. A próxima automação ("Dias úteis às 07:30").
-  5. O começo da última mensagem.
-- **Não lidas:** número à direita; nome em negrito.
-- **Arrastar** reordena; fixados ficam no topo. Menu de contexto: Fixar, Marcar como não lido, Duplicar, Esconder, Apagar.
-- **Cabeçalho do fio:** avatar, nome (clique renomeia), seletor de modelo (vale a partir da próxima mensagem), ⓘ abre o perfil à direita, ⋯ abre: Rodar agora, Pausar automações, Nova conversa, Ver no escritório, Ver o log completo, Exportar em Markdown.
+
+  A próxima automação e o começo da última mensagem ficam no título da linha.
+- **Não lidas:** número à direita; nome em negrito. A pasta fechada soma as não lidas dela.
+- **Arrastar** reordena dentro do andar; fixados ficam no topo. Menu de contexto: Fixar, Marcar como não lido, Duplicar, Esconder, Apagar.
+- **Cabeçalho do fio:** avatar, nome (clique renomeia), seletor de modelo (vale a partir da próxima mensagem), ⓘ mostra ou esconde o painel do bot à direita, ⋯ abre: Rodar agora, Pausar automações, Nova conversa, Ver no escritório, Ver o log completo, Exportar em Markdown.
+- **Últimas rodadas:** sob o cabeçalho, um quadradinho por rodada (as 14 últimas, a mais nova à direita), na cor de como terminou: verde pronta, vermelho falhou, âmbar esperando você, azul rodando, cinza pulada. O título diz quando foi, o que disparou, o tempo, o custo e o erro. Clicar leva à rodada no fio. Não supõe o tipo de relatório: vale para qualquer bot.
+- **Novidades:** a caixa de entrada de todos os andares. Um cartão por bot e por canal com o que ele disse por último (o relatório em Markdown, cortado), a última rodada e a próxima. Quem espera você vem primeiro; depois, o mais recente. Abas: Tudo, Não lidas, Esperando você, Rodando agora, Com erro. Fichas de andar recortam quando há mais de um. "Marcar tudo como lido". Clicar no cartão abre o fio.
+- **Ir para… (⌘K):** busca bots e canais de todos os andares, os andares (abre a pasta) e as telas (Novidades e as abas, Automações, Conexões, Novo bot). Com duas letras, procura também nas conversas. Sem nada digitado, lista os fios mais recentes. Não liga para acentos.
 
 ### O fio
 
@@ -170,7 +169,7 @@ Cada item do fio tem um tipo:
 - **Só o essencial no balão.** O texto final da rodada vira o balão. O que o bot narrou no meio ("Vou ler o arquivo…") fica dentro dos passos.
 - **Responder com uma frase.** Com um pedido pendente, a caixa de mensagem mostra "Responder ao pedido": a frase vira a resposta (Negar com instrução, ou Permitir quando você escreve "pode", "sim", "manda"). Na dúvida, o app pergunta qual dos dois.
 - **Rolagem:** o fio abre no fim; 200 itens por vez, mais ao subir.
-- **Busca:** ⌘F busca no fio; a busca da lateral procura em todos os fios do andar.
+- **Busca:** ⌘F busca no fio; ⌘K ("Ir para…") procura em todos os fios, de todos os andares.
 
 ### Escrever
 
@@ -181,6 +180,8 @@ Cada item do fio tem um tipo:
 - Conversa fria e grande: o mesmo aviso de economia do painel ("Limpar e enviar" ou "Enviar assim mesmo").
 
 ### Perfil do bot (painel à direita)
+
+O painel abre no **resumo**: agenda, próxima rodada, modelo, conexões, gasto de hoje (com o teto), memória e a última rodada, com **Rodar agora**, **Pausar automações** (ou Retomar) e **Editar perfil**. Fica aberto até você fechar (ⓘ ou ✕). "Editar perfil" troca o resumo pelo perfil completo abaixo; o ✕ do perfil volta ao resumo.
 
 | Seção | Conteúdo |
 |---|---|

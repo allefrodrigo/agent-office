@@ -1,0 +1,62 @@
+{
+  "1": {
+    "n": 1,
+    "titulo": "Árvore clássica",
+    "ideia": "Pastas de andar como no Finder: seta, ícone de pasta, guias de recuo e contador de não lidas. O resto do Chat muda pouco.",
+    "img": "img/01-arvore-classica.jpg"
+  },
+  "2": {
+    "n": 2,
+    "titulo": "Seções por andar",
+    "ideia": "Cada andar vira uma seção com \"Bots\" e \"Canais\" dentro. No topo, atalhos para Atividade, Menções e Rodando agora. Mensagens em linhas, sem balão.",
+    "img": "img/02-secoes-slack.jpg"
+  },
+  "3": {
+    "n": 3,
+    "titulo": "Status ao vivo",
+    "ideia": "Ponto de status em cada bot (rodando, parado, erro) e a próxima rodada à direita. A pasta do andar resume \"2 rodando\". A rodada aparece como linha do tempo de passos.",
+    "img": "img/03-status-ao-vivo.jpg"
+  },
+  "4": {
+    "n": 4,
+    "titulo": "Relatório como documento",
+    "ideia": "O relatório do bot vira uma página limpa, sem balão: título, blocos de números e seções. Uma faixa mostra as últimas 7 rodadas como quadradinhos de status.",
+    "img": "img/04-relatorio-documento.jpg"
+  },
+  "5": {
+    "n": 5,
+    "titulo": "Três colunas com painel do bot",
+    "ideia": "Barra de pastas, conversa e um painel à direita com agenda, próxima rodada, modelo, conexões, gasto de hoje e os botões Rodar agora e Pausar.",
+    "img": "img/05-tres-colunas.jpg"
+  },
+  "6": {
+    "n": 6,
+    "titulo": "Denso, com paleta de comandos",
+    "ideia": "Lista compacta de uma linha por bot, avatares pequenos e atalhos de teclado. Uma paleta ⌘K aberta busca bots e canais de todos os andares.",
+    "img": "img/06-compacto-paleta.jpg"
+  },
+  "7": {
+    "n": 7,
+    "titulo": "Fixados e cor por andar",
+    "ideia": "No topo, uma seção Fixados com bots de andares diferentes, cada um com a etiqueta do andar. Cada pasta de andar tem sua cor e um ícone próprio.",
+    "img": "img/07-fixados-cores.jpg"
+  },
+  "8": {
+    "n": 8,
+    "titulo": "Cartões de rodada",
+    "ideia": "Cada rodada agendada é um cartão que abre e fecha: gatilho, status, duração e custo no cabeçalho. Rodadas antigas ficam numa linha. Atalhos acima do campo de mensagem.",
+    "img": "img/08-cartoes-de-rodada.jpg"
+  },
+  "9": {
+    "n": 9,
+    "titulo": "Tema claro",
+    "ideia": "O mesmo desenho de pastas num tema claro e quente, para comparar com o escuro.",
+    "img": "img/09-tema-claro.jpg"
+  },
+  "10": {
+    "n": 10,
+    "titulo": "Caixa de entrada",
+    "ideia": "Abas Tudo, Não lidas e Com erro no topo da barra. A área principal mostra as novidades de todos os bots de todos os andares, para triar e abrir.",
+    "img": "img/10-caixa-de-entrada.jpg"
+  }
+}

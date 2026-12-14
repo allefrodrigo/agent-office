@@ -10,7 +10,7 @@ import { chatStore } from './store'
 import { botAgent, botPending, chatError, floorName, type ChatCtx } from './util'
 
 // O cabeçalho do fio: avatar, nome (clique renomeia), seletor de modelo (vale a partir da próxima
-// mensagem), ⓘ abre o perfil e ⋯ abre as ações do bot. Nas telas de Automações e Conexões, o
+// mensagem), ⓘ abre o painel do bot (resumo e perfil) e ⋯ abre as ações do bot. Nas telas de Automações e Conexões, o
 // título da tela no lugar do bot.
 
 /** A screen of the Chat that is not a thread (Automações, Conexões). */
@@ -61,9 +61,9 @@ export class ChatHeader {
       {
         type: 'button',
         class: 'ch-icon-btn',
-        title: 'Perfil do bot',
-        'aria-label': 'Perfil do bot',
-        'aria-controls': 'ch-profile',
+        title: 'Painel do bot',
+        'aria-label': 'Painel do bot',
+        'aria-controls': 'ch-inspector ch-profile',
         'aria-pressed': 'false',
         onclick: () => ctx.toggleProfile(),
       },
