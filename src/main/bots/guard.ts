@@ -85,12 +85,14 @@ export function appAllowed(apps: 'all' | readonly string[], tool: string, input:
  * in that process. toggleMcpServer is no way to do it: the CLI saves the switch in .claude.json
  * for the folder, so a bot with fewer connections turned them off for every session there.
  * Nor allowedMcpServers: the CLI matches claude.ai connectors there by URL, not by name, so a
- * ticked connector would be cut. The office's own server is an SDK one, which no list governs.
+ * ticked connector would be cut. The office's own server is an SDK one, which no list governs:
+ * `ownOffice` spares that name only when the office passes its server (which then takes the
+ * name); otherwise a configured server called office is denied like any other.
  */
-export function deniedServers(apps: 'all' | readonly string[], known: Iterable<string>): { serverName: string }[] {
+export function deniedServers(apps: 'all' | readonly string[], known: Iterable<string>, ownOffice = true): { serverName: string }[] {
   if (apps === 'all') return []
   const out = new Set<string>()
-  for (const name of known) if (name && name !== 'office' && !apps.includes(name)) out.add(name)
+  for (const name of known) if (name && !(ownOffice && name === 'office') && !apps.includes(name)) out.add(name)
   return [...out].sort().map((serverName) => ({ serverName }))
 }
 

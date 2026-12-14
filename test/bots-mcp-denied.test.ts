@@ -58,6 +58,8 @@ function manager(apps: Record<string, 'all' | string[]>) {
   const m = new AgentManager(new Store())
   m.botHooks = { prompt: () => undefined, askBefore: () => [], apps: (s) => apps[s.bot ?? ''] ?? [], quietResult: () => false }
   m.configuredMcp = () => ['office', 'sentry', 'foodwise-tickets']
+  // The office's own server takes the name office (a stub: the mocked query never reads it).
+  m.officeTools = () => ({}) as never
   return m
 }
 

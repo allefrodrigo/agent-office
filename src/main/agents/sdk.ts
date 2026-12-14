@@ -108,7 +108,7 @@ export abstract class AgentSdk extends AgentOffice {
     const hooks = [...(squad ? teamGuard(squad) : []), ...botGuard]
     const botText = bot?.prompt(s)
     // Chat dos bots: the connections not ticked never load in this CLI, and nothing is saved for the folder.
-    const denied = s.bot ? deniedServers(bot?.apps(s) ?? [], [...(this.configuredMcp?.() ?? []), ...this.seenMcp]) : []
+    const denied = s.bot ? deniedServers(bot?.apps(s) ?? [], [...(this.configuredMcp?.() ?? []), ...this.seenMcp], !!this.officeTools) : []
 
     const q = query({
       prompt: input,

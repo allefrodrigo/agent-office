@@ -112,6 +112,10 @@ describe('deniedServers', () => {
     expect(deniedServers('all', ['sentry', 'claude.ai Gmail'])).toEqual([])
     expect(deniedServers([], ['office', 'sentry'])).toEqual([{ serverName: 'sentry' }])
   })
+
+  it('without the office\'s own server, a configured one called office is denied too', () => {
+    expect(deniedServers([], ['office', 'sentry'], false)).toEqual([{ serverName: 'office' }, { serverName: 'sentry' }])
+  })
 })
 
 describe('heldKind', () => {
