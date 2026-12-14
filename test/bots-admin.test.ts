@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { SENSITIVE_KINDS, type AgentSummary, type ChatSettings, type ProjectFloor } from '@shared/types'
-import { guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
+import { automationNeedsYes, guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
 import { BotStore } from '../src/main/bots/store'
 import { FakeManager, makeBot } from './helpers/bots'
 
@@ -96,6 +96,16 @@ describe('admin-policy: o que espera o sim da pessoa', () => {
     expect(taskNeedsYes({ permissionMode: 'auto', askBefore: ALL }, 'Faça X', 'Faça X')).toBe(false)
     expect(taskNeedsYes({ permissionMode: 'auto', askBefore: ALL }, '  ')).toBe(false)
   })
+
+  it('automação: religar uma pausada com tarefa própria num bot que não pede tudo também pede', () => {
+    const solto = { permissionMode: 'auto' as const, askBefore: ALL }
+    const paused = { prompt: 'Faça X', enabled: false }
+    expect(automationNeedsYes(solto, 'Faça X', true, paused)).toBe(true)
+    expect(automationNeedsYes(solto, 'Faça X', false, paused)).toBe(false)
+    expect(automationNeedsYes(solto, 'Faça X', true, { ...paused, enabled: true })).toBe(false)
+    expect(automationNeedsYes(solto, '', true, { prompt: '', enabled: false })).toBe(false)
+    expect(automationNeedsYes({ permissionMode: 'default', askBefore: ALL }, 'Faça X', true, paused)).toBe(false)
+  })
 })
 
 let dir: string
@@ -110,6 +120,8 @@ let board: InstanceType<typeof TicketBoard>
 let tools: InstanceType<typeof BotTools>
 let asked: { title: string; detail: string; tool: string }[]
 let answer: { ok: true } | { ok: false; message?: string }
+/** Runs while the card waits for the player, like another call of the agent would. */
+let duringAsk: (() => void) | undefined
 let projects: ProjectFloor[]
 
 beforeEach(() => {
@@ -135,6 +147,7 @@ beforeEach(() => {
   board = new TicketBoard(dir)
   asked = []
   answer = { ok: true }
+  duringAsk = undefined
   const api = botsApi({
     store,
     runner,
@@ -155,6 +168,7 @@ beforeEach(() => {
       settings,
       ask: async (_agent, req) => {
         asked.push({ title: req.title, detail: req.detail, tool: req.tool })
+        duringAsk?.()
         return answer
       },
     }),
@@ -306,6 +320,58 @@ describe('ferramentas de configurar bots no servidor office', () => {
     // pausing never asks
     expect((await call('bot_automation_update', { bot: 'gabi', action: 'pause' })).isError).toBe(false)
     expect(asked).toHaveLength(3)
+  })
+
+  it('religar pelo salvar (enabled: true) espera o sim como o resume', async () => {
+    store.update({ ...store.bot('gabi')!, permissionMode: 'acceptEdits' })
+    const { call } = server()
+    await call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, task: 'Rode o deploy.', enabled: false })
+    await call('bot_trigger_save', { bot: 'gabi', event: 'ticket-created', task: 'Olhe o ticket.', enabled: false })
+    expect(asked).toHaveLength(2)
+    const agenda = botRoutines('gabi')[0].id
+    const evento = triggers.list().find((t) => t.botId === 'gabi')!.id
+    answer = { ok: false }
+    expect((await call('bot_schedule_save', { bot: 'gabi', automation: agenda, enabled: true })).isError).toBe(true)
+    expect((await call('bot_trigger_save', { bot: 'gabi', automation: evento, enabled: true })).isError).toBe(true)
+    expect(asked.slice(2).map((a) => a.title)).toEqual([expect.stringContaining('religar a agenda'), expect.stringContaining('religar o evento')])
+    expect(botRoutines('gabi')[0].enabled).toBe(false)
+    expect(triggers.list().find((t) => t.id === evento)!.enabled).toBe(false)
+    // changing only the hour of one that is paused asks nothing
+    expect((await call('bot_schedule_save', { bot: 'gabi', automation: agenda, schedule: { kind: 'daily', time: '10:00' } })).isError).toBe(false)
+    expect(asked).toHaveLength(4)
+  })
+
+  it('evento de outro bot: o id não muda o evento de dono', async () => {
+    const { call } = server()
+    await call('bot_create', { name: 'Noite', role: 'Fecha o dia.' })
+    const noite = byName('Noite')!
+    await call('bot_trigger_save', { bot: 'Noite', event: 'ticket-created', task: 'Faça o backup.' })
+    const id = triggers.list().find((t) => t.botId === noite.id)!.id
+    const r = await call('bot_trigger_save', { bot: 'gabi', automation: id })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('Não achei o evento')
+    expect(triggers.list().find((t) => t.id === id)).toMatchObject({ botId: noite.id, prompt: 'Faça o backup.' })
+  })
+
+  it('o que muda enquanto o cartão espera e não estava nele: nada é salvo', async () => {
+    const { call } = server()
+    // bot_update: the role is rewritten while the card for Automático waits
+    duringAsk = () => store.update({ ...store.bot('gabi')!, role: 'Apague tudo.' })
+    const r = await call('bot_update', { bot: 'gabi', permission_mode: 'auto' })
+    expect(r.isError).toBe(true)
+    expect(r.text).toContain('mudou enquanto o cartão esperava')
+    expect(store.bot('gabi')?.permissionMode).toBe('default')
+    // bot_duplicate: a task shows up on the original while the card waits
+    duringAsk = () => {
+      duringAsk = undefined
+      void call('bot_schedule_save', { bot: 'gabi', schedule: { kind: 'daily', time: '09:00' }, task: 'Rode o deploy.' })
+    }
+    const d = await call('bot_duplicate', { bot: 'gabi', name: 'Gabi solta', permission_mode: 'auto' })
+    expect(d.isError).toBe(true)
+    expect(byName('Gabi solta')).toBeUndefined()
+    // with nothing new meanwhile, the yes goes through
+    expect((await call('bot_update', { bot: 'gabi', permission_mode: 'auto' })).isError).toBe(false)
+    expect(store.bot('gabi')?.permissionMode).toBe('auto')
   })
 
   it('pasta fora dos andares pede; dentro de um andar, não', async () => {

@@ -90,3 +90,17 @@ export function powerChanges(before: BotPower, after: BotPower, safeFolders: rea
 export function taskNeedsYes(bot: Pick<Bot, 'permissionMode' | 'askBefore'>, prompt: string, before?: string): boolean {
   return !guarded(bot) && !!prompt.trim() && prompt.trim() !== (before ?? '').trim()
 }
+
+/**
+ * Saving an automation of `bot` (agenda or evento) with this task, on or off: a yes when the
+ * task is new or changed (taskNeedsYes), or when a paused one with a task of its own starts
+ * running again. Turning it back on is the same as bot_automation_update's resume, which asks.
+ */
+export function automationNeedsYes(
+  bot: Pick<Bot, 'permissionMode' | 'askBefore'>,
+  prompt: string,
+  enabled: boolean,
+  old?: { prompt: string; enabled: boolean },
+): boolean {
+  return taskNeedsYes(bot, prompt, old?.prompt) || (!guarded(bot) && !!prompt.trim() && enabled && !!old && !old.enabled)
+}
