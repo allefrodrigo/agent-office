@@ -379,18 +379,18 @@ describe('ferramentas de configurar bots no servidor office', () => {
     mkdirSync(join(project, 'app'))
     await call('bot_update', { bot: 'gabi', cwd: join(project, 'app') })
     expect(asked).toEqual([])
-    expect(store.bot('gabi')).toMatchObject({ floor: 'terreo', cwd: realpathSync(join(project, 'app')) })
+    expect(store.bot('gabi')).toMatchObject({ floor: 'terreo', cwd: realpathSync.native(join(project, 'app')) })
     // a link inside the floor to a folder outside it asks too; a no keeps the bot where it was
     symlinkSync(dir, join(project, 'atalho'))
     answer = { ok: false }
     expect((await call('bot_update', { bot: 'gabi', cwd: join(project, 'atalho') })).isError).toBe(true)
     expect(asked[0].detail).toContain('fora dos andares')
-    expect(store.bot('gabi')?.cwd).toBe(realpathSync(join(project, 'app')))
+    expect(store.bot('gabi')?.cwd).toBe(realpathSync.native(join(project, 'app')))
     // on a yes, the bot keeps the real path, not the link
     answer = { ok: true }
     await call('bot_update', { bot: 'gabi', cwd: join(project, 'atalho') })
     expect(asked).toHaveLength(2)
-    expect(store.bot('gabi')?.cwd).toBe(realpathSync(dir))
+    expect(store.bot('gabi')?.cwd).toBe(realpathSync.native(dir))
   })
 
   it('erros do formulário voltam como texto: nome vazio, andar que não existe, bot que não existe', async () => {
