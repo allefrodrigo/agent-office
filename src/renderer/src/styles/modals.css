@@ -119,28 +119,6 @@
   text-align: left;
 }
 
-.look-editor {
-  display: flex;
-  gap: 18px;
-}
-
-.look-preview {
-  flex: none;
-  display: flex;
-  align-items: flex-start;
-}
-
-.look-preview .portrait {
-  border-radius: 18px;
-}
-
-.look-fields {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
 .swatches {
   display: flex;
   flex-wrap: wrap;
@@ -158,13 +136,6 @@
 .swatch.on {
   border-color: #fff;
   box-shadow: 0 0 0 2px var(--accent);
-}
-
-.swatch-style {
-  width: 26px;
-  background: rgba(255, 255, 255, 0.06);
-  font-size: 11px;
-  font-weight: 700;
 }
 
 .check {

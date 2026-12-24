@@ -333,7 +333,6 @@ const numberField = z.union([z.number(), z.string().trim().regex(/^\d+(\.\d+)?$/
 const settingsFields = {
   playerName: z.string().trim().min(1).max(32),
   playerLook: lookSchema,
-  pixelSize: z.number().int().min(2).max(5),
   defaultModel: z.union([z.literal(''), z.string().regex(MODEL_RE)]),
   defaultEffort: z.union([z.literal(''), z.enum(EFFORT_LEVELS as [EffortLevel, ...EffortLevel[]])]),
   defaultPermissionMode: permissionModeSchema,
@@ -356,12 +355,9 @@ const settingsFields = {
 
 /** Configurações → Vídeo, one schema per field: a bad one keeps its current value. */
 const videoFields = {
-  shadows: z.boolean(),
-  shadowMapSize: z.union([z.literal(1024), z.literal(2048)]),
   fpsLimit: z.union([z.literal(0), z.literal(30), z.literal(60)]),
   effects: z.enum(['full', 'reduced']),
   batterySaver: z.boolean(),
-  view: z.enum(['iso', '2d']),
 } satisfies { [K in keyof VideoSettings]-?: z.ZodType<VideoSettings[K]> }
 
 /** Video settings from the renderer (or an old office.json) laid over `current`; unknown keys are dropped. */

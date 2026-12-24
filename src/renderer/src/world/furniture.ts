@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import { blob, box, cylinder, mat, panel } from './kit'
-import { animated } from './merge'
-import { px } from './pixel-tag'
+import { animated, px } from './pixel-tag'
 import { glow } from './night'
 import { artTexture, booksTexture, canvas, pixelTexture, whiteboardTexture, type WindowSky } from './textures'
 

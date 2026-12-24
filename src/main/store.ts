@@ -37,7 +37,6 @@ const emptyLedger = (): Ledger => ({ days: {}, agents: {}, switches: [] })
 const DEFAULT_SETTINGS: Settings = {
   playerName: 'Você',
   playerLook: { ...lookFromSeed('player'), shirt: '#4a8fe0', hairStyle: 1 },
-  pixelSize: 3,
   defaultModel: '',
   defaultEffort: '',
   defaultPermissionMode: 'default',
@@ -72,7 +71,8 @@ function migrateSettings(raw: Record<string, unknown> | undefined): Settings {
   // The main login (~/.claude) is always there, first.
   if (!settings.accounts.some((a) => a.id === MAIN_ACCOUNT)) settings.accounts = [mainAccount(), ...settings.accounts]
   if (!Array.isArray(settings.defaultAccounts)) settings.defaultAccounts = []
-  // Older files have no Vídeo section; a bad value falls back to the default.
+  // Older files have no Vídeo section, and up to 0.4.0-beta.15 it had the 3D view's fields (view, shadows):
+  // unknown keys are dropped and a bad value falls back to the default.
   settings.video = cleanVideo(settings.video, DEFAULT_VIDEO)
   if (!('projects' in rest) && typeof squadFolder === 'string' && squadFolder) {
     const name = typeof squadFloorName === 'string' && squadFloorName.trim() ? squadFloorName.trim() : floorNameFor(squadFolder)

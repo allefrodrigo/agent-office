@@ -1,11 +1,9 @@
 import type { State } from '../state'
 import { Aura } from '../world/aura'
 import type { Avatar } from '../world/avatar'
-import { PixelEngine } from '../pixel/engine'
 import { PixelPainter } from '../pixel/painter'
 import { figureOf } from '../pixel/people'
 import type * as THREE from 'three'
-import { behindWall } from '../world/layout'
 import { WindowSky } from '../world/textures'
 import { GameInput } from './input'
 import { LOUNGE_AFTER_MS, type GameHooks } from './types'
@@ -19,7 +17,7 @@ export type { GameHooks } from './types'
 export class Game extends GameInput {
   constructor(container: HTMLElement, overlayRoot: HTMLElement, state: State, hooks: GameHooks) {
     super(container, overlayRoot, state, hooks)
-    if (this.engine instanceof PixelEngine) this.paintFlat(this.engine)
+    this.paintFloor()
     this.setProjects(state.settings.projects, state.squads, false)
     for (const a of state.agents.values()) this.addActor(a, false)
     state.onChange(() => {
@@ -29,9 +27,9 @@ export class Game extends GameInput {
     this.bindInput(container)
   }
 
-  /** The 2D view reads the floor on screen and who stands on it. */
-  private paintFlat(engine: PixelEngine): void {
-    new PixelPainter(engine, {
+  /** The painter reads the floor on screen and who stands on it. */
+  private paintFloor(): void {
+    new PixelPainter(this.engine, {
       floor: () => this.floorOf(this.player.floor),
       people: () => {
         const view = this.player.floor
@@ -84,17 +82,6 @@ export class Game extends GameInput {
     for (const u of this.uppers) u.scene.setNight(on)
   }
 
-  /** 3D view: whoever stands behind a room wall shows through it (the 2D painter does its own). */
-  private updateXray(): void {
-    const view = this.player.floor
-    const walls = this.floorOf(view).walls
-    const check = (av: Avatar) => av.setXray(av.floor === view && behindWall(walls, av.position.x, av.position.z))
-    check(this.player)
-    for (const a of this.actors.values()) check(a.avatar)
-    for (const h of this.helpers.values()) check(h.avatar)
-    for (const m of this.members.values()) check(m.avatar)
-  }
-
   /** Moves everything by dt seconds; draws nothing (see draw). */
   update(dt: number): void {
     this.time += dt
@@ -114,7 +101,6 @@ export class Game extends GameInput {
     this.boardsIn -= dt
     if (this.boardsIn <= 0) this.syncBoards()
     this.showFloor()
-    if (!this.flat) this.updateXray()
     this.tickMeeting()
     this.updateSkull()
     this.updateRoutines(dt)
@@ -140,20 +126,15 @@ export class Game extends GameInput {
     this.engine.step(dt)
   }
 
-  /** Draws the scene and moves the HTML tags along. Skipped while the window is hidden. */
-  draw(dt: number): void {
-    this.engine.render(dt)
+  /** Draws the floor and moves the HTML tags along. Skipped while the window is hidden. */
+  draw(): void {
+    this.engine.render()
     this.overlays.update()
   }
 
-  /** The agent's 2D sprite, standing, for the reading screen; null in the 3D view or without a sheet. */
+  /** The agent's sprite, standing, for the reading screen; null without a sheet. */
   figure(agentId: string, wave = false): HTMLCanvasElement | null {
     const actor = this.actors.get(agentId)
-    return this.engine instanceof PixelEngine && actor ? figureOf(actor.avatar, wave) : null
-  }
-
-  /** People in the scene besides the player, for the dev leak test (dev/leak-test.ts). */
-  get population(): { actors: number; helpers: number; members: number } {
-    return { actors: this.actors.size, helpers: this.helpers.size, members: this.members.size }
+    return actor ? figureOf(actor.avatar, wave) : null
   }
 }

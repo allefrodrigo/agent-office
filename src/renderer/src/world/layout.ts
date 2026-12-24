@@ -8,7 +8,7 @@ export const WALL_H = 2.7
 /**
  * Room walls (the Partitions): solid, a little lower than the outer walls so the rooms behind
  * them still read, with a lintel over every door. Whoever walks behind one shows through it as
- * a silhouette (pixel/painter.ts in 2D, Avatar.setXray in 3D).
+ * a silhouette (pixel/painter.ts).
  */
 export const ROOM_WALL_H = 2.45
 export const ROOM_WALL_T = 0.2
@@ -53,29 +53,6 @@ export const PARTITIONS: Partition[] = [
   // walls around the meeting room: the door on the corridor, a wall on the lounge side
   ...meetingPartitions(GROUND_MEETING_RECT),
 ]
-
-/**
- * Is someone at (x, z) hidden, at least in part, by a room wall in front of them? Looks from
- * each of `heights` toward the isometric camera (45° around, 30° up: the line of sight rises
- * 0.816 per tile it crosses toward +x or +z) and asks whether it meets a wall tile, or a lintel,
- * below the wall's top. The 3D view turns its through-wall silhouette on with it.
- */
-export function behindWall(walls: Partition[], x: number, z: number, heights: number[] = [0.3, 0.8, 1.3]): boolean {
-  const RISE = 0.816
-  for (const p of walls) {
-    const ahead = p.axis === 'z' ? p.at - z : p.at - x
-    if (ahead <= 0 || ahead * RISE >= ROOM_WALL_H) continue
-    const along = p.axis === 'z' ? x + ahead : z + ahead
-    const tile = Math.floor(along)
-    if (tile < p.from || tile >= p.to) continue
-    const door = p.doors.includes(tile)
-    for (const h of heights) {
-      const y = h + ahead * RISE
-      if (y < ROOM_WALL_H && (!door || y >= DOOR_H)) return true
-    }
-  }
-  return false
-}
 
 /** Walls of a meeting room: corridor side (z0) with a door in the middle, and the open side (x0, or x1 against the side wall). */
 function meetingPartitions([x0, z0, x1, z1]: [number, number, number, number]): Partition[] {

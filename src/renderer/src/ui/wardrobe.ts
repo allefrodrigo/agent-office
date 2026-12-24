@@ -5,8 +5,8 @@ import { CELL, drawCell, dressLook, onPeopleArt } from '../pixel/people'
 import { h, icon } from './dom'
 import './wardrobe.css'
 
-// Look editor of the 2D view: the agent's own sprite on a small floor tile, live, with the hair
-// cuts as head thumbnails and the color swatches. The 3D view keeps the plain look fields.
+// Look editor: the agent's own sprite on a small floor tile, live, with the hair
+// cuts as head thumbnails and the color swatches.
 
 /** The cut groups, in order (HAIR_STYLE_INFO kinds). */
 const CUT_GROUPS = [
@@ -218,6 +218,3 @@ export function wardrobe(initial: Look): { el: HTMLElement; value(): Look } {
 
   return { el, value: () => ({ ...initial, ...look }) }
 }
-
-/** Whether the 2D view is on (the wardrobe replaces the plain look fields there). */
-export const in2d = (): boolean => document.body.classList.contains('view-2d')

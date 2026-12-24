@@ -1,26 +1,20 @@
-# Modo 2D
+# Arte 2D
 
-O escritório pode ser desenhado em 2D isométrico, em pixel art própria. É uma opção para computadores mais fracos: não usa WebGL, sombra nem pós-processamento, nem internet. O isométrico 3D continua como padrão.
-
-## Ligar
-
-Configurações → Vídeo → **Visual** → *2D pixel art (mais leve)* → Salvar. A janela recarrega no novo visual. Para voltar, escolha *Isométrico 3D (padrão)*.
-
-Em dev, `AGENT_OFFICE_VIEW=2d npm run dev` abre em 2D sem mexer nas configurações (vale também para `npm run bench` e para as capturas com `AGENT_OFFICE_SHOTS`).
+O escritório é desenhado em 2D isométrico, em pixel art própria, sem WebGL nem internet. Até a 0.4.0-beta.15 havia também um visual 3D; a 0.5.0 o removeu ([ADR 0019](../adr/0019-escritorio-so-em-2d.md)).
 
 ## Como funciona
 
-- O jogo é o mesmo: andares, agentes, caminhos, cliques e etiquetas. Muda só quem desenha (`src/renderer/src/pixel/`).
-- Projeção: um tile é um losango de 64 x 32, x desce para a direita e z para a esquerda. As paredes do fundo (z = 0 e x = 0) fecham a sala por cima, como no 3D.
+- `src/renderer/src/world/` monta a planta em three.js (só geometria, nada vai para a placa de vídeo). `src/renderer/src/pixel/` lê essa planta e desenha.
+- Projeção: um tile é um losango de 64 x 32, x desce para a direita e z para a esquerda. As paredes do fundo (z = 0 e x = 0) fecham a sala por cima.
 - Cada móvel com px() tag que tem sprite vira a imagem de `src/renderer/src/assets/iso/<chave>.png`. A tabela fica em `pixel/iso-art.ts` (`BY_TAG`, `PLANTS`, `SOFAS`).
-- O resto (paredes, quadros, elevador, TVs, painéis) é desenhado a partir das peças do modelo 3D, projetadas em isométrico (`pixel/voxel.ts`). Telas, céu das janelas e placas continuam ao vivo.
+- O resto (paredes, quadros, elevador, TVs, painéis) é desenhado a partir das peças da planta, projetadas em isométrico (`pixel/voxel.ts`). Telas, céu das janelas e placas continuam ao vivo.
 - Paredes das salas: sólidas, com lambri, rodapé e verga sobre cada porta (`buildPartitions` em `world/office.ts`; altura e espessura em `world/layout.ts`). Cada tile de parede é desenhado sozinho, e o que fica pendurado nele (placa, TV, lousa) sai em fatias logo depois do tile, para o próximo tile não pintar por cima.
-- Raio-x: quem passa atrás de uma parede aparece através dela como silhueta na cor da camisa, com contorno, só onde a parede cobre (`drawThroughWall` em `pixel/people.ts`). No 3D, o boneco ganha um "fantasma" que só desenha onde algo está na frente, ligado quando `behindWall` (`world/layout.ts`) diz que há parede entre ele e a câmera.
+- Raio-x: quem passa atrás de uma parede aparece através dela como silhueta na cor da camisa, com contorno, só onde a parede cobre (`drawThroughWall` em `pixel/people.ts`).
 - Arranjo: as mesas ficam em bancadas (mesas lado a lado, todas viradas para o fundo, com a tela para a câmera). Uma parede esconde uns 3 tiles do chão atrás dela: o que importa (mesas, assentos) fica fora dessa faixa.
 - Paleta (0.4.0-beta.6): paredes brancas quentes com lambri sálvia e batentes grafite (`world/office.ts`). Pisos em `world/textures.ts`: concreto nos corredores, carvalho claro no time e nas salas com mesas, carvalho mais quente no lounge, granilite no café, nogueira na sua sala e na Diretoria, carpete azul-petróleo na sala de reunião.
 - Tapetes: `rugTexture` tem quatro estilos (`border`, `stripes`, `bauhaus`, `kilim`).
 - Peça em L (o sofá de canto) ordena pela parte de trás: `depthBias` na tag (`px(g, 'sectional', { depthBias })`) corrige a ordem de desenho, senão quem senta atrás do meio da caixa sumiria atrás do sofá.
-- Pessoas: `pixel/people.ts`, com as cores do visual de cada um (Configurações → Você e o editor de modelo dos agentes: cores e corte de cabelo). Enquanto as folhas carregam, o avatar 3D aparece desenhado plano.
+- Pessoas: `pixel/people.ts`, com as cores do visual de cada um (Configurações → Você e o editor de modelo dos agentes: cores e corte de cabelo). Enquanto as folhas carregam, aparece o boneco de blocos da planta (`world/avatar.ts`).
 
 ## Móveis
 

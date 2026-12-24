@@ -48,7 +48,6 @@ const accounts = [main, work]
 const settings = (): Settings => ({
   playerName: 'Você',
   playerLook: { skin: '#f6d3b3', hair: '#2b1d16', hairStyle: 1, shirt: '#4a8fe0', pants: '#2f3b5c', shoes: '#1e1e24' },
-  pixelSize: 3,
   defaultModel: '',
   defaultEffort: '',
   defaultPermissionMode: 'default',
@@ -269,7 +268,6 @@ describe('cleanSettings', () => {
     const out = cleanSettings(
       {
         playerName: '  Allef ',
-        pixelSize: 4,
         defaultModel: 'sonnet',
         defaultEffort: 'max',
         defaultPermissionMode: 'auto',
@@ -282,7 +280,6 @@ describe('cleanSettings', () => {
     )
     expect(out).toMatchObject({
       playerName: 'Allef',
-      pixelSize: 4,
       defaultModel: 'sonnet',
       defaultEffort: 'max',
       defaultPermissionMode: 'auto',
@@ -297,7 +294,6 @@ describe('cleanSettings', () => {
     const out = cleanSettings(
       {
         playerName: 'x'.repeat(33),
-        pixelSize: 99,
         defaultModel: 'a b',
         defaultEffort: 'ultra',
         defaultPermissionMode: 'god',
@@ -338,21 +334,18 @@ describe('cleanSettings', () => {
   })
   it('video: aplica os campos válidos e mantém os inválidos', () => {
     const out = cleanSettings({ video: { ...QUALITY_PRESETS.saver, batterySaver: false } }, settings())
-    // a patch without the view keeps the current one
-    expect(out.video).toEqual({ ...QUALITY_PRESETS.saver, batterySaver: false, view: 'iso' })
-    const bad = cleanSettings({ video: { shadows: 'sim', shadowMapSize: 4096, fpsLimit: 144, effects: 'none', batterySaver: 1, evil: '<x>' } }, settings())
+    expect(out.video).toEqual({ ...QUALITY_PRESETS.saver, batterySaver: false })
+    const bad = cleanSettings({ video: { fpsLimit: 144, effects: 'none', batterySaver: 1, evil: '<x>' } }, settings())
     expect(bad.video).toEqual(DEFAULT_VIDEO)
     expect(cleanSettings({ video: 'alta' }, settings()).video).toEqual(DEFAULT_VIDEO)
   })
   it('cleanVideo: cada campo vale sozinho; sem limite = 0', () => {
-    expect(cleanVideo({ fpsLimit: 0, shadowMapSize: 1024 }, DEFAULT_VIDEO)).toEqual({ ...DEFAULT_VIDEO, fpsLimit: 0, shadowMapSize: 1024 })
+    expect(cleanVideo({ fpsLimit: 0, effects: 'reduced' }, DEFAULT_VIDEO)).toEqual({ ...DEFAULT_VIDEO, fpsLimit: 0, effects: 'reduced' })
     expect(cleanVideo({ fpsLimit: '30' }, DEFAULT_VIDEO).fpsLimit).toBe(DEFAULT_VIDEO.fpsLimit)
     expect(cleanVideo(null, DEFAULT_VIDEO)).toEqual(DEFAULT_VIDEO)
   })
-  it('cleanVideo: o visual é isométrico ou 2D; outro valor mantém o atual', () => {
-    expect(cleanVideo({ view: '2d' }, DEFAULT_VIDEO).view).toBe('2d')
-    expect(cleanVideo({ view: '3d' }, { ...DEFAULT_VIDEO, view: '2d' }).view).toBe('2d')
-    expect(DEFAULT_VIDEO.view).toBe('iso')
+  it('cleanVideo: o que era só do visual 3D (view, sombras) é descartado', () => {
+    expect(cleanVideo({ view: 'iso', shadows: true, shadowMapSize: 2048, fpsLimit: 30 }, DEFAULT_VIDEO)).toEqual({ ...DEFAULT_VIDEO, fpsLimit: 30 })
   })
   it('updateChannel: só estável ou beta', () => {
     expect(cleanSettings({ updateChannel: 'beta' }, settings()).updateChannel).toBe('beta')

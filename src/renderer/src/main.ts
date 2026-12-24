@@ -1,6 +1,5 @@
 import './styles/index.css'
 import { Game } from './game'
-import { PixelEngine } from './pixel/engine'
 import { bindPerfKeys, perf } from './perf'
 import { State } from './state'
 import { Board } from './ui/board'
@@ -66,11 +65,6 @@ async function boot(): Promise<void> {
   const initial = await window.office.getState()
   const initialNotices = initial.dataNotices ?? []
   const state = new State(initial)
-  // AGENT_OFFICE_VIEW=2d|iso (screenshots, bench) wins over the saved Visual for this run
-  const forcedView = initial.forceView
-  if (forcedView) state.settings.video = { ...(state.settings.video ?? DEFAULT_VIDEO), view: forcedView }
-  const bootView = state.settings.video?.view ?? 'iso'
-  document.body.classList.toggle('view-2d', bootView === '2d')
   const ui = document.getElementById('ui')!
   document.body.classList.add(`platform-${state.platform}`)
   // Empty from the start, so screen readers read what goes in later (AO-38).
@@ -509,7 +503,7 @@ async function boot(): Promise<void> {
   void readStatus().catch(() => undefined)
   mountUpdateNotice(ui)
 
-  // Configurações → Vídeo (AO-32): shadows and effects apply live; on battery, Economia if asked.
+  // Configurações → Vídeo (AO-32): the fps limit and the effects apply live; on battery, Economia if asked.
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)')
   let video = effectiveVideo(state.settings.video ?? DEFAULT_VIDEO, state.onBattery)
   let videoKey = ''
@@ -521,21 +515,12 @@ async function boot(): Promise<void> {
     if (key === videoKey) return
     if (videoKey && video.saving !== was) toast(video.saving ? 'Na bateria: o escritório entrou no modo Economia.' : 'Na tomada: a qualidade gráfica voltou ao normal.')
     videoKey = key
-    game.engine.setShadows(video.shadows, video.shadowMapSize)
     game.setReducedEffects(reduced)
   }
   applyVideo()
   reduceMotion.addEventListener('change', applyVideo)
 
-  let pixelSize = state.settings.pixelSize
-  let reloading = false
   state.onChange(() => {
-    // Configurações → Vídeo → Visual: the other view needs a fresh page (a new canvas, other floors)
-    if (!forcedView && (state.settings.video?.view ?? 'iso') !== bootView) {
-      if (!reloading) void window.office.reloadWindow()
-      reloading = true
-      return
-    }
     applyVideo()
     game.setProjects(state.settings.projects, state.squads)
     syncLaunch()
@@ -544,10 +529,6 @@ async function boot(): Promise<void> {
     panel.render()
     dialog.sync()
     board.render()
-    if (state.settings.pixelSize !== pixelSize) {
-      pixelSize = state.settings.pixelSize
-      game.setPixelSize(pixelSize)
-    }
   })
 
   // Data files found corrupt (AO-24): one warning each, now and when the archive loads later.
@@ -658,12 +639,12 @@ async function boot(): Promise<void> {
     drawnAt = now
     perf.begin()
     // the slow tick moves the world by its whole gap; a frame stalled longer moves it by 100 ms at most
-    const dt = advance(now, 0.1)
+    advance(now, 0.1)
     radio.update()
-    game.draw(dt)
+    game.draw()
     tour.update()
     loop.draws++
-    perf.frame(game.engine.renderer, dt, game.engine instanceof PixelEngine ? game.engine.draws : 0)
+    perf.frame(game.engine.draws)
   }
   requestAnimationFrame(frame)
   setInterval(() => {
@@ -696,8 +677,6 @@ async function boot(): Promise<void> {
       __tour: tour,
       // RN-17: AGENT_OFFICE_EVAL="__setMeetingLive({ floor: 'terreo', startedAt: Date.now() - 754000 })"
       __setMeetingLive: setMeetingLive,
-      // AO-28: floors, agents and the skull in a loop, reading GPU memory (dev and headless runs only)
-      __leakTest: async () => (await import('./dev/leak-test')).leakTest(game, state),
       // CR-07: npm run bench -- --crm opens the CRM with 2 000 customers and scrolls its table
       __crmBench: async (ms: number) => (await import('./ui/crm/bench')).crmBench(ms),
     })

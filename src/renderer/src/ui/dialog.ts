@@ -13,7 +13,7 @@ export interface DialogActions {
   reply(agentId: string): void
   toast(text: string, kind?: 'info' | 'ok' | 'err'): void
   exportConversation(agentId: string): void
-  /** 2D: the agent's sprite, standing, for the reading screen. Null when there is none. */
+  /** The agent's sprite, standing, for the reading screen. Null when there is none. */
   figure(agentId: string): HTMLCanvasElement | null
 }
 
@@ -49,8 +49,6 @@ export class Dialog {
   private reread = false
   /** Who had the focus before the card took it (AO-38). */
   private focusBack = new FocusReturn()
-  /** 2D view: a result comes as an RPG text box, and "Ler" opens it full screen (showReader). */
-  private readonly flat = document.body.classList.contains('view-2d')
 
   constructor(
     private root: HTMLElement,
@@ -85,7 +83,7 @@ export class Dialog {
     return this.itemId !== null
   }
 
-  /** Opens the first pending item of an agent, or a specific one. `read` opens a result straight on the reading screen (2D). */
+  /** Opens the first pending item of an agent, or a specific one. `read` opens a result straight on the reading screen. */
   open(agentId: string, itemId?: string, read = false): boolean {
     const agent = this.state.agents.get(agentId)
     if (!agent) return false
@@ -118,27 +116,7 @@ export class Dialog {
     this.itemId = e.id
     this.agentId = agentId
     this.changesEl = null
-    if (this.flat) return this.showReader(agent, e.text, !!e.isError, new Date(e.t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))
-    this.frame(
-      agent,
-      e.isError ? 'teve um problema' : 'entregou este resultado',
-      [h('div', { class: 'dialog-scroll' }, renderMarkdown(e.text || '(sem texto)')), h('div', { class: 'dialog-meta' }, new Date(e.t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))],
-      [
-        h('button', { class: 'btn', title: 'Copiar o resultado em Markdown', onclick: () => void navigator.clipboard.writeText(e.text).then(() => this.actions.toast('Resultado copiado.', 'ok')) }, icon('copy', 15), 'Copiar'),
-        agent.source === 'office'
-          ? h('button', {
-              class: 'btn',
-              onclick: () => {
-                this.close()
-                this.actions.reply(agent.id)
-              },
-            }, 'Responder')
-          : null,
-        h('div', { class: 'grow' }),
-        h('button', { class: 'btn btn-primary', title: 'Fechar (Enter)', onclick: () => this.close() }, 'Fechar'),
-      ].filter(Boolean) as HTMLElement[],
-      e.isError ? 'err' : 'done',
-    )
+    this.showReader(agent, e.text, !!e.isError, new Date(e.t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))
   }
 
   close(): void {
@@ -426,36 +404,12 @@ export class Dialog {
     }
     this.changesEl = h('div', { class: 'chg' })
     this.renderChanges(agent, r)
-    if (this.flat) return read ? this.showReader(agent, r.text, !!r.isError, meta, r) : this.showSpeech(agent, r, meta, ack)
-    this.frame(
-      agent,
-      r.isError ? 'teve um problema' : 'veio entregar o resultado',
-      [
-        h('div', { class: 'dialog-scroll' }, renderMarkdown(r.text || '(sem texto)')),
-        r.limit && agent.source === 'office' ? this.accountChoice(agent, r.limit) : h('span'),
-        this.changesEl,
-        meta ? h('div', { class: 'dialog-meta' }, meta) : h('span'),
-      ],
-      [
-        agent.source === 'office'
-          ? h('button', {
-              class: 'btn',
-              onclick: () => {
-                this.close()
-                this.actions.reply(agent.id)
-              },
-            }, 'Responder')
-          : null,
-        h('button', { class: 'btn', title: 'Exportar a conversa em Markdown (.md)', onclick: () => this.actions.exportConversation(agent.id) }, icon('file', 15), 'Exportar'),
-        h('div', { class: 'grow' }),
-        h('button', { class: 'btn btn-primary', title: 'Recebido (Enter)', onclick: ack }, icon('check', 16), 'Recebido'),
-      ].filter(Boolean) as HTMLElement[],
-      r.isError ? 'err' : 'done',
-    )
+    if (read) this.showReader(agent, r.text, !!r.isError, meta, r)
+    else this.showSpeech(agent, r, meta, ack)
   }
 
   /**
-   * 2D: the result as an RPG text box. The first lines type out under the agent's name and
+   * The result as an RPG text box. The first lines type out under the agent's name and
    * "Ler" (Enter) opens the whole thing on the reading screen.
    */
   private showSpeech(agent: AgentSummary, r: AgentResult, meta: string, ack: () => Promise<void>): void {
@@ -513,7 +467,7 @@ export class Dialog {
   }
 
   /**
-   * 2D: the reading screen, full screen like an RPG dialog. The agent stands on the left; the
+   * The reading screen, full screen like an RPG dialog. The agent stands on the left; the
    * text, the changed files and a box to answer fill the rest. `r` is the result still waiting
    * for the "Recebido"; without it, a result from the log read again.
    */

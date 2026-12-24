@@ -1,14 +1,12 @@
-import { HAIR_COLORS, HAIR_STYLE_INFO, HAIR_STYLES, PANTS_COLORS, SHIRT_COLORS, SKIN_TONES } from '@shared/describe'
 import { canAddFloor, floorNameFor } from '@shared/projects'
-import type { Look, OfficePermissionMode, ProjectFloor } from '@shared/types'
+import type { OfficePermissionMode, ProjectFloor } from '@shared/types'
 import type { State } from '../../state'
-import { DEFAULT_VIDEO, QUALITY_LABELS, QUALITY_PRESETS, qualityOf, type FpsLimit, type Quality, type ShadowMapSize, type VideoSettings } from '@shared/video'
+import { DEFAULT_VIDEO, QUALITY_LABELS, QUALITY_PRESETS, qualityOf, type FpsLimit, type Quality, type VideoSettings } from '@shared/video'
 import { openAccounts } from '../accounts'
 import { dataSection } from '../data'
 import { h, icon } from '../dom'
-import { portrait } from '../portrait'
 import { updateSettingsBox } from '../updates'
-import { in2d, wardrobe } from '../wardrobe'
+import { wardrobe } from '../wardrobe'
 import { DEFAULT_CONTEXT_WARN_TOKENS } from '@shared/economy'
 import { AUTOSTOP_MIN_RANGE, DEFAULT_MEETING_SETTINGS, LOW_MEMORY_GB, RETENTION_DAYS_RANGE } from '@shared/meetings'
 import type { MeetingSettings } from '@shared/types'
@@ -23,44 +21,8 @@ import { crmFields } from './settings-crm'
 /** `section: 'bridge'` opens scrolled to the terminal sessions box (the dock's gear does it when the bridge fails). */
 export function openSettings(root: HTMLElement, state: State, toast: (t: string, k?: 'info' | 'ok' | 'err') => void, opts: { section?: 'bridge'; tour?: () => void } = {}): void {
   const s = state.settings
-  const look: Look = { ...s.playerLook }
-  // 2D view: the wardrobe edits the look; the plain fields below stay for the 3D view
-  const closet = in2d() ? wardrobe(s.playerLook) : null
+  const closet = wardrobe(s.playerLook)
   const name = h('input', { class: 'input', value: s.playerName, maxlength: 24 })
-  const preview = h('div', { class: 'look-preview' })
-  const renderPreview = () => preview.replaceChildren(portrait(look, 96))
-  renderPreview()
-
-  const swatches = (key: keyof Look, colors: string[]) => {
-    const row = h('div', { class: 'swatches' })
-    const paint = () => row.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.c === look[key]))
-    for (const c of colors) {
-      const b = h('button', { class: 'swatch', style: `background:${c}`, type: 'button' })
-      b.dataset.c = c
-      b.addEventListener('click', () => {
-        ;(look[key] as string) = c
-        paint()
-        renderPreview()
-      })
-      row.append(b)
-    }
-    paint()
-    return row
-  }
-  const styles = h('div', { class: 'swatches' })
-  for (let i = 0; i < HAIR_STYLES; i++) {
-    const b = h('button', { class: 'swatch swatch-style', type: 'button', title: HAIR_STYLE_INFO[i].name, 'aria-label': HAIR_STYLE_INFO[i].name }, String(i + 1))
-    b.classList.toggle('on', look.hairStyle === i)
-    b.addEventListener('click', () => {
-      look.hairStyle = i
-      styles.querySelectorAll('button').forEach((x, j) => x.classList.toggle('on', j === i))
-      renderPreview()
-    })
-    styles.append(b)
-  }
-
-  const pixel = h('select', { class: 'input' }, ...[2, 3, 4, 5].map((n) => h('option', { value: n }, `${n}px${n === 3 ? ' (padrão)' : ''}`)))
-  pixel.value = String(s.pixelSize)
   const notify = h('input', { type: 'checkbox' }) as HTMLInputElement
   notify.checked = s.notifications
   const brain = brainFields({ model: s.defaultModel, effort: s.defaultEffort })
@@ -144,8 +106,7 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
   const saveAll = () =>
     window.office.saveSettings({
       playerName: name.value.trim() || 'Você',
-      playerLook: closet ? closet.value() : look,
-      pixelSize: Number(pixel.value),
+      playerLook: closet.value(),
       notifications: notify.checked,
       defaultModel: brain.model.value,
       defaultEffort: brain.value().effort ?? '',
@@ -179,24 +140,8 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
   const el = modal(
     'Configurações',
     [
-      closet
-        ? h('div', { class: 'look-editor-2d' }, field('Seu nome', name), closet.el)
-        : h(
-            'div',
-            { class: 'look-editor' },
-            preview,
-            h(
-              'div',
-              { class: 'look-fields' },
-              field('Seu nome', name),
-              field('Pele', swatches('skin', SKIN_TONES)),
-              field('Cabelo', swatches('hair', HAIR_COLORS)),
-              field('Corte', styles),
-              field('Camiseta', swatches('shirt', SHIRT_COLORS)),
-              field('Calça', swatches('pants', PANTS_COLORS)),
-            ),
-          ),
-      h('div', { class: 'field-row' }, field('Pixel art', pixel), field('Modelo padrão', brain.model), field('Permissão padrão', mode)),
+      h('div', { class: 'look-editor-2d' }, field('Seu nome', name), closet.el),
+      h('div', { class: 'field-row' }, field('Modelo padrão', brain.model), field('Permissão padrão', mode)),
       meterField('Esforço padrão', brain.meter),
       h('label', { class: 'check' }, notify, 'Notificar quando um agente precisar de mim ou terminar'),
       video.el,
@@ -330,24 +275,17 @@ function videoFields(state: State): { el: HTMLElement; value: () => VideoSetting
     h('option', { value: 'custom', disabled: true }, 'Personalizada'),
   )
   const fps = h('select', { class: 'input' }, h('option', { value: 30 }, '30 fps'), h('option', { value: 60 }, '60 fps'), h('option', { value: 0 }, 'Sem limite'))
-  const shadows = h('select', { class: 'input' }, h('option', { value: 'off' }, 'Desligadas'), h('option', { value: 1024 }, 'Ligadas · 1024'), h('option', { value: 2048 }, 'Ligadas · 2048'))
   const effects = h('select', { class: 'input' }, h('option', { value: 'full' }, 'Completos'), h('option', { value: 'reduced' }, 'Reduzidos'))
   const battery = h('input', { type: 'checkbox' }) as HTMLInputElement
   battery.checked = v.batterySaver
-  const view = h('select', { class: 'input' }, h('option', { value: 'iso' }, 'Isométrico 3D (padrão)'), h('option', { value: '2d' }, '2D pixel art (mais leve)'))
-  view.value = v.view ?? 'iso'
 
   const value = (): VideoSettings => ({
-    shadows: shadows.value !== 'off',
-    shadowMapSize: (shadows.value === 'off' ? v.shadowMapSize : Number(shadows.value)) as ShadowMapSize,
     fpsLimit: Number(fps.value) as FpsLimit,
     effects: effects.value === 'reduced' ? 'reduced' : 'full',
     batterySaver: battery.checked,
-    view: view.value === '2d' ? '2d' : 'iso',
   })
   const fill = (x: Omit<VideoSettings, 'batterySaver'>) => {
     fps.value = String(x.fpsLimit)
-    shadows.value = x.shadows ? String(x.shadowMapSize) : 'off'
     effects.value = x.effects
   }
   const syncQuality = () => (quality.value = qualityOf(value()) ?? 'custom')
@@ -357,7 +295,7 @@ function videoFields(state: State): { el: HTMLElement; value: () => VideoSetting
     const preset = QUALITY_PRESETS[quality.value as Quality]
     if (preset) fill(preset)
   })
-  for (const sel of [fps, shadows, effects]) sel.addEventListener('change', syncQuality)
+  for (const sel of [fps, effects]) sel.addEventListener('change', syncQuality)
 
   const now: string[] = []
   if (state.onBattery && v.batterySaver) now.push('Na bateria agora: o modo Economia está valendo até ligar na tomada.')
@@ -366,11 +304,8 @@ function videoFields(state: State): { el: HTMLElement; value: () => VideoSetting
     'div',
     { class: 'bridge-box' },
     h('div', { class: 'bridge-title' }, icon('gauge', 16), 'Vídeo'),
-    h('div', { class: 'field-hint' }, 'Economia desliga as sombras, limita a 30 fps e reduz fumaça, faíscas e giroflex. Com o escritório parado ou a janela minimizada, o app já desenha menos sozinho.'),
-    h('div', { class: 'field-row' }, field('Visual', view), field('Qualidade', quality)),
-    h('div', { class: 'field-hint' }, '2D pixel art desenha o escritório em sprites planos, sem 3D: gasta menos placa de vídeo e memória, bom para computador mais fraco. Trocar o visual recarrega o escritório.'),
-    h('div', { class: 'field-row' }, field('Limite de fps', fps), field('Sombras', shadows)),
-    h('div', { class: 'field-row' }, field('Efeitos', effects)),
+    h('div', { class: 'field-hint' }, 'Economia limita a 30 fps e reduz fumaça, faíscas e giroflex. Com o escritório parado ou a janela minimizada, o app já desenha menos sozinho.'),
+    h('div', { class: 'field-row' }, field('Qualidade', quality), field('Limite de fps', fps), field('Efeitos', effects)),
     h('label', { class: 'check' }, battery, 'Economia automática na bateria'),
     ...(now.length ? [h('div', { class: 'field-hint' }, now.join(' '))] : []),
   )

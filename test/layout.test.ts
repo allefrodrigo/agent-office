@@ -1,9 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  behindWall,
   DESKS,
   DIRECTOR_RECT,
-  DOOR_H,
   GROUND_MEETING,
   H,
   LOUNGE,
@@ -11,7 +9,6 @@ import {
   MEETING_ROOM,
   PARTITIONS,
   SPAWN_TILE,
-  ROOM_WALL_H,
   STUDIO_ROOM,
   W,
   ZONES,
@@ -213,35 +210,5 @@ describe('bancadas de mesas (0.4.0-beta.6)', () => {
     for (const d of DESKS) g.blockRect(d.x, d.z, 2, 1)
     for (const z of new Set(DESKS.map((d) => d.z))) g.blockRect(DESKS[0].x, z - 1, 10, 1)
     for (const d of DESKS) expect(g.findPath(SPAWN_TILE[0], SPAWN_TILE[1], d.approach[0], d.approach[1]), `mesa ${d.index}`).not.toBeNull()
-  })
-})
-
-describe('behindWall: quem está atrás de uma parede de sala', () => {
-  // a wall along x at z = 10, x from 0 to 8, with a door on tiles 3 and 4
-  const walls = [{ axis: 'z' as const, at: 10, from: 0, to: 8, doors: [3, 4] }]
-
-  it('atrás da parede, perto dela: escondido; na frente: não', () => {
-    expect(behindWall(walls, 1.5, 9.5)).toBe(true)
-    expect(behindWall(walls, 1.5, 10.5)).toBe(false)
-  })
-
-  it('longe atrás da parede, a linha de visão passa por cima dela', () => {
-    const solid = [{ axis: 'z' as const, at: 10, from: 0, to: 12, doors: [] }]
-    const far = (ROOM_WALL_H - 0.3) / 0.816 + 0.5
-    expect(behindWall(solid, 2, 10 - far)).toBe(false)
-    expect(behindWall(solid, 2, 10 - far + 1)).toBe(true)
-  })
-
-  it('na linha da porta, só a verga pode cobrir: a cabeça, não os pés', () => {
-    // straight back from the door's middle the line of sight crosses the opening
-    const x = 3.5 - 0.5
-    expect(behindWall(walls, x, 9.5, [0.3])).toBe(false)
-    expect(behindWall(walls, x, 9.5, [DOOR_H])).toBe(true)
-  })
-
-  it('parede ao longo de z (x fixo) também conta', () => {
-    const side = [{ axis: 'x' as const, at: 5, from: 0, to: 10, doors: [] }]
-    expect(behindWall(side, 4.5, 4)).toBe(true)
-    expect(behindWall(side, 5.5, 4)).toBe(false)
   })
 })

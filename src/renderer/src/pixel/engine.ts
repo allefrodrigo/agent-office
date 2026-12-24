@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { H, W } from '../world/layout'
-import type { Viewport } from '../world/viewport'
 import { boxRect, floorAt, HALF_W, isoX, isoY } from './voxel'
 
 /** Device pixels per art pixel, smallest first: whole numbers keep every pixel the same size. */
@@ -17,15 +16,14 @@ export interface Rect {
 export type Painter = (ctx: CanvasRenderingContext2D, view: Rect) => void
 
 /**
- * The 2D view (Configurações → Vídeo → Visual): the office in isometric pixel art on a plain
- * 2D canvas at art resolution, scaled up by CSS with nearest-neighbour: no WebGL, no shadow
- * map, no post-processing buffers. The scene graph is the same one the 3D view uses; nothing in it
- * ever reaches the GPU.
+ * Draws the office: isometric pixel art on a plain 2D canvas at art resolution, scaled up by CSS
+ * with nearest-neighbour. The scene graph (three.js) is only the floor plan the painter reads:
+ * no WebGL, nothing in it ever reaches the GPU.
  */
-export class PixelEngine implements Viewport {
-  readonly kind = '2d'
-  readonly renderer = null
+export class PixelEngine {
+  /** Floors, avatars and effects: the painter reads them. */
   readonly scene = new THREE.Scene()
+  /** Where the camera wants to look (y = 0). */
   readonly target = new THREE.Vector3(W / 2, 0, H / 2)
   readonly canvas: HTMLCanvasElement
   private ctx: CanvasRenderingContext2D
@@ -44,6 +42,7 @@ export class PixelEngine implements Viewport {
   readonly hits = new Map<THREE.Object3D, Rect & { order: number }>()
   /** Sprites and shapes drawn in the last frame, for the perf panel. */
   draws = 0
+  /** Something changed that the last drawn frame does not show. */
   dirty = true
   /** Modo noturno: the painter dims the floor and lights it with the glows of world/night.ts. */
   night = false
@@ -65,12 +64,6 @@ export class PixelEngine implements Viewport {
     new ResizeObserver(() => this.resize()).observe(container)
     this.resize()
   }
-
-  /** The 3D pixel size has no meaning here: the zoom buttons pick the pixel size. */
-  setPixelSize(): void {}
-
-  /** No shadows in 2D. */
-  setShadows(): void {}
 
   setNight(on: boolean): void {
     this.night = on
@@ -104,10 +97,12 @@ export class PixelEngine implements Viewport {
     this.focus.copy(this.target)
   }
 
+  /** The camera still eases towards its target. */
   get moving(): boolean {
     return this.focus.distanceToSquared(this.target) > 1e-6
   }
 
+  /** Eases the camera; no drawing. */
   step(dt: number): void {
     if ((window.devicePixelRatio || 1) !== this.dpr) this.resize()
     this.focus.lerp(this.target, 1 - Math.exp(-dt * 6))
@@ -132,6 +127,7 @@ export class PixelEngine implements Viewport {
     this.dirty = false
   }
 
+  /** CSS pixel position of a world point inside the container. */
   project(v: THREE.Vector3): { x: number; y: number } {
     return { x: Math.round((isoX(v.x, v.z) - this.camX) * this.scale), y: Math.round((isoY(v.x, v.y, v.z) - this.camY) * this.scale) }
   }
@@ -142,12 +138,14 @@ export class PixelEngine implements Viewport {
     return { x: (clientX - r.left) / this.scale + this.camX, y: (clientY - r.top) / this.scale + this.camY }
   }
 
+  /** Floor point under the cursor (y = 0 plane). */
   pickFloor(clientX: number, clientY: number): THREE.Vector3 | null {
     const a = this.art(clientX, clientY)
     const f = floorAt(a.x, a.y)
     return new THREE.Vector3(f.x, 0, f.z)
   }
 
+  /** What of `objects` is under the cursor, nearest first. */
   pick(clientX: number, clientY: number, objects: THREE.Object3D[]): THREE.Intersection[] {
     const a = this.art(clientX, clientY)
     const f = floorAt(a.x, a.y)
@@ -170,6 +168,7 @@ export class PixelEngine implements Viewport {
     return { ...boxRect(b), order: -1 }
   }
 
+  /** Moves the camera by a drag in CSS pixels. */
   pan(dx: number, dy: number): void {
     const f = floorAt(dx / this.scale, dy / this.scale)
     this.target.x -= f.x

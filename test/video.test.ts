@@ -6,19 +6,15 @@ describe('qualityOf', () => {
     for (const q of ['high', 'balanced', 'saver'] as const) expect(qualityOf({ ...QUALITY_PRESETS[q], batterySaver: false })).toBe(q)
     expect(qualityOf(DEFAULT_VIDEO)).toBe('balanced')
   })
-  it('mistura feita à mão não é predefinição; sem sombras a resolução não conta', () => {
+  it('mistura feita à mão não é predefinição', () => {
     expect(qualityOf({ ...QUALITY_PRESETS.high, fpsLimit: 30, batterySaver: false })).toBeNull()
-    expect(qualityOf({ ...QUALITY_PRESETS.saver, shadowMapSize: 2048, batterySaver: false })).toBe('saver')
   })
 })
 
 describe('effectiveVideo', () => {
-  it('na bateria com a opção marcada entra em Economia: sem sombras, 30 fps', () => {
+  it('na bateria com a opção marcada entra em Economia: 30 fps, efeitos reduzidos', () => {
     const v = effectiveVideo({ ...QUALITY_PRESETS.high, batterySaver: true }, true)
-    expect(v).toMatchObject({ shadows: false, fpsLimit: 30, effects: 'reduced', saving: true })
-  })
-  it('a Economia da bateria não troca o visual (trocar recarrega a janela)', () => {
-    expect(effectiveVideo({ ...QUALITY_PRESETS.high, batterySaver: true, view: '2d' }, true).view).toBe('2d')
+    expect(v).toMatchObject({ fpsLimit: 30, effects: 'reduced', saving: true })
   })
   it('na tomada, ou com a opção desmarcada, fica o que o jogador escolheu', () => {
     const high = { ...QUALITY_PRESETS.high, batterySaver: true }

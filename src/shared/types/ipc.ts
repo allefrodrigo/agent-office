@@ -12,7 +12,6 @@ import type { ClaudeStats } from './stats'
 import type { CodexUsage, CreativeJob, CreativeJobResult, CreativeStatus, ElevenVoice, Flow } from '../creative'
 import type { FlowTab, LibraryItem } from '../creative-library'
 import type { BrandKit, RefItem } from '../social'
-import type { ViewMode } from '../video'
 import type { Dictation } from '../voice'
 import type {
   Meeting,
@@ -123,8 +122,6 @@ export interface OfficeState {
   caffeineAwake: boolean
   /** AGENT_OFFICE_TOUR=1: the guided tour opens even if the player has seen it. */
   forceTour?: boolean
-  /** AGENT_OFFICE_VIEW=2d|iso: this run draws the office that way, whatever the settings say (screenshots, bench). */
-  forceView?: ViewMode
   /** AGENT_OFFICE_DEMO=1|crm: the CRM shows with its demo data even with "CRM (prévia)" off (nothing is saved). */
   forceCrm?: boolean
 }
@@ -283,8 +280,6 @@ export interface OfficeAPI {
   setCaffeine(mode: CaffeineMode): Promise<void>
   /** "Sair": asks (native dialog), then waits for the agents, interrupts them or stays. */
   quitApp(): Promise<void>
-  /** Reloads this window (the agents live in the main process and stay): the Visual changed. */
-  reloadWindow(): Promise<void>
   /** On the "saindo" banner: interrupt whoever is still working and quit now. */
   quitNow(): Promise<void>
   /** On the "saindo" banner: stay. */
