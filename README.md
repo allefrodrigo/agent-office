@@ -36,7 +36,7 @@ O Agent Office troca os terminais por um escritório. Cada agente ganha mesa, co
 Inspirado nos jogos isométricos de pixel art e no Gather (o escritório virtual).
 
 <p align="center">
-  <img src="docs/img/escritorio.jpg" alt="Visão geral do escritório: sua sala, a copa, o time de agentes e o lounge" width="100%">
+  <img src="docs/img/escritorio.jpg" alt="Visão geral do escritório: sua sala, a sala de reunião, o time de agentes, o lounge e o café" width="100%">
   <br><sub><b>O térreo inteiro.</b> No alto, a sua sala. À direita, as mesas do time. Embaixo, o lounge e a copa.</sub>
 </p>
 
@@ -125,9 +125,9 @@ O áudio nunca sai da máquina: só texto vai ao Claude. Precisa de `brew instal
 
 ### 8. O Chat dos bots
 
-<!-- captura: docs/img/chat.jpg -->
+<img src="docs/img/chat.jpg" alt="Chat dos bots: andares em pastas à esquerda, a conversa no centro e o resumo do bot à direita" width="100%">
 
-Aperte `C` e o escritório vira um app de mensagens. À esquerda ficam os seus **bots**: agentes com emprego fixo, cada um com função, cérebro, andar e o que pode tocar. "Chefe de gabinete, dias úteis às 07:30." "Caçador de bugs, quando nasce um ticket com a tag `bug`."
+Aperte `C` e o escritório vira um app de mensagens. À esquerda, cada andar é uma pasta com os seus **bots**: agentes com emprego fixo, cada um com função, cérebro, andar e o que pode tocar. "Chefe de gabinete, dias úteis às 07:30." "Caçador de bugs, quando nasce um ticket com a tag `bug`."
 
 O bot roda sozinho no horário ou num evento do escritório e escreve o resultado na conversa. Quando precisa de você, o pedido aparece no fio com **Permitir** e **Negar**; escrever "pode" também vale. Enviar, publicar, apagar, pagar e `git push` sempre esperam o seu sim, em qualquer modo de permissão.
 
@@ -157,7 +157,7 @@ No escritório, o agente de um bot tem a etiqueta "bot" no nome. Clique nela e o
 - **Andar = empresa** (Configurações → "Andares por projeto"): cada andar aceita um logo (PNG, JPG, WebP ou GIF, reduzido a 256 px) e uma cor; sem cor escolhida, vale a cor mais forte do logo. A placa da Diretoria mostra o logo e o nome, e o tapete dela ganha a cor da empresa. Marque "Agentes com a farda da empresa" para os agentes do andar usarem camisa na cor da empresa com o logo no peito; eles mantêm a farda quando descem até você.
 - **Painel de gasto**: cada andar tem um painel na parede com quanto os agentes dele gastaram nesta sessão (no térreo, o escritório inteiro). O valor sobe rolando a cada mudança, os maiores gastos passam embaixo, e a etiqueta acima mostra o valor exato (passe o mouse para ver por agente).
 - **Alarme de limite**: quando uma conta bate o limite do plano, o giroflex vermelho acima do painel acende e gira nos andares que usam essa conta (no térreo, com qualquer conta), com a etiqueta "Conta X no limite · volta 15:00".
-- **Visual 2D isométrico** (Configurações → Vídeo → Visual): para computador mais fraco, o escritório vira um quarto isométrico em pixel art própria (móveis e pessoas desenhados para o projeto, sem internet), desenhado num canvas 2D sem WebGL, sombra nem pós-processamento. Mesmo jogo, mesmos andares e cliques; o isométrico 3D continua o padrão. Detalhes: [docs/arte-2d](docs/arte-2d/README.md).
+- **Visual em pixel art**: o escritório é um quarto isométrico em pixel art própria (móveis e pessoas desenhados para o projeto, sem internet), num canvas 2D, sem WebGL: roda leve até em computador fraco. O limite de fps e os efeitos ficam em Configurações → Vídeo. Detalhes: [docs/arte-2d](docs/arte-2d/README.md).
 - **Mesas e áreas**: cada mesa tem um setup (um monitor, dois, ultrawide, notebook com monitor, monitor vertical) em mesas brancas, de madeira ou escuras. No térreo, o canto do café fica na ponta do lounge; nos andares de empresa, ele fica no fim do corredor, e as salas da frente sem setor viram lounge, jogos e canto de pufes.
 - **Conta sobre a cabeça**: cada agente do escritório tem um diamante girando sobre a cabeça, como no The Sims, na cor da conta em que está rodando. Com duas ou mais contas, a etiqueta do nome mostra também o nome da conta.
 - **Contexto do agente**: o painel mostra quanto da janela de contexto a conversa ocupa (os mesmos números do `/context`), e a lista de agentes tem uma barrinha. **Compactar** resume a conversa (`/compact`); **Limpar** começa uma conversa nova com o mesmo agente (`/clear`), sem dispensar.
@@ -169,9 +169,9 @@ No escritório, o agente de um bot tem a etiqueta "bot" no nome. Clique nela e o
 - **Perguntas e planos**: o `AskUserQuestion` vira um cartão com opções; o `ExitPlanMode` mostra o plano para aprovar ou pedir mudanças.
 - **Economia de tokens**: o painel do agente avisa quando a memória passa de 200 mil tokens (custo por chamada, com Limpar e Compactar) e quando o agente ficou parado mais de 1h com a conversa grande (quanto custa retomar). Antes de mandar mensagem a um agente frio, o app pergunta: limpar e enviar, ou enviar assim mesmo. Ticket delegado a um agente que já existe e cada ciclo de squad começam conversa nova. Em Relatórios, "Economia de tokens" mostra para onde foi o dinheiro (releitura, recarga, respostas), dicas e os agentes que pedem ação agora. Tetos por dia e por agente, aviso e chaves ficam em Configurações › Economia de tokens.
 - **Resultados**: ao terminar, o agente leva o relatório até você. Depois de "Recebido", ele vai relaxar no lounge. O resultado de um bot fica no fio dele, no Chat.
-- **Chat dos bots** (botão "Chat" no topo, tecla `C`, a notificação de um bot ou a etiqueta "bot" no nome de um agente): tela cheia no estilo de um app de mensagens, com os bots do andar à esquerda (ou de todos os andares) e o fio no centro. Esc fecha; o Chat abre no último fio visto.
+- **Chat dos bots** (botão "Chat" no topo, tecla `C`, a notificação de um bot ou a etiqueta "bot" no nome de um agente): tela cheia no estilo de um app de mensagens, com os andares em pastas à esquerda, o fio no centro e o resumo do bot à direita. **Novidades** junta o último relatório de cada bot, e ⌘K ("Ir para…") busca bots, canais, andares e conversas. Esc fecha; o Chat abre no último fio visto.
   - **Bots**: "Novo bot" abre uma galeria de modelos prontos (Chefe de gabinete, Triagem do quadro, Caçador de bugs, Revisor do dia, Relator da semana e outros) ou começa em branco. O perfil (ⓘ) edita função, cérebro, andar, permissões, conexões e a memória (`memoria.md`, até 16 KB), e mostra gastos e as últimas 20 rodadas. Bot nunca roda em "Sem pedir nada".
-  - **Fio**: cada rodada vira uma linha com o gatilho e os passos ("12 passos · 1min40 · US$ 0,08 ▸"); o texto final vira o balão. Pedidos, perguntas e planos chegam como cartão no fio; com um pedido pendente, a sua frase vira a resposta. ⌘F busca no fio, ⌘K nos bots.
+  - **Fio**: cada rodada vira uma linha com o gatilho e os passos ("12 passos · 1min40 · US$ 0,08 ▸"); o texto final vira o balão. Pedidos, perguntas e planos chegam como cartão no fio; com um pedido pendente, a sua frase vira a resposta. ⌘F busca no fio.
   - **Guarda**: enviar, publicar, apagar, pagar e mexer no git remoto sempre pedem aprovação, mesmo nos modos Automático e Aceitar edições. "Sempre permitir" não aparece nesses pedidos.
   - **Automações**: agenda (os mesmos tipos da rotina) ou evento do escritório (ticket criado ou que mudou de coluna, ata pronta, outro bot terminou), com calendário da semana e automação a partir de uma frase. Automação de evento roda no máximo 6 vezes por hora (até 30), um bot nunca dispara a si mesmo, e uma corrente de bots para no terceiro elo.
   - **Canais**: cada andar tem o seu (`#agent-office`). `@Nome` chama um bot; sem menção, um modelo rápido escolhe quem responde. Os squads do Opensquad viram canais em breve.
@@ -411,8 +411,7 @@ src/
   shared/               tipos e textos compartilhados; schedule.ts lê as agendas (presets e cron),
                         calcula a próxima execução e escreve a frase; routines.ts resume o LED e o que o quadro mostra
   renderer/src/
-    world/              three.js
-      engine.ts         câmera ortográfica 2:1, luz, sombras, RenderPixelatedPass (o visual pixel art)
+    world/              a planta do escritório em three.js: geometria que o pixel/ lê e desenha, sem WebGL
       layout.ts         planta do térreo (zonas, mesas, lounge) e dos andares de projeto
       office.ts         monta o térreo e a grade de colisão
       upper-floor.ts    monta um andar de projeto: Diretoria, salas do time e setores dos squads
@@ -424,12 +423,11 @@ src/
       skull.ts          caveira em voxel (a do armário e a que cai sobre o agente)
       props.ts          placar de gastos, quadro de rotinas (canvas redesenhado só quando muda, e o LED) e alarme de limite
       effects.ts        golpe da caveira, fumaça, faíscas, fantasma e efeitos sonoros
-      viewport.ts       o que o jogo pede de quem desenha (3D isométrico ou 2D)
-    pixel/              visual 2D isométrico (Configurações → Vídeo → Visual), sem WebGL
+    pixel/              desenha o escritório em pixel art isométrica
       engine.ts         canvas 2D em resolução de arte, ampliado pelo CSS; zoom, cliques, projeção isométrica
       painter.ts        assa cada andar (piso, paredes, móveis) e desenha tudo de trás para a frente
       iso-art.ts        sprite de cada px() tag (assets/iso/, npm run arte:iso), frente ou costas, e a máscara da tela
-      voxel.ts          projeta as peças dos modelos 3D em isométrico 2:1 (paredes, vidro, o que não tem sprite)
+      voxel.ts          projeta as peças da planta em isométrico 2:1 (paredes, vidro, o que não tem sprite)
       people.ts         pessoas das folhas recoloríveis (assets/iso/people/, npm run arte:pessoas): direção e pose
     assets/pixel/       sprites prontos (npm run pixel); o catálogo é src/shared/pixel-catalog.json
     game/               comportamento: status do agente -> onde ele vai e o que faz
@@ -463,7 +461,6 @@ Checar tipos: `npm run typecheck`. Lint: `npm run lint`. Testes: `npm test` (vit
 
 Formatação: o Prettier (`.prettierrc.json`) segue o estilo do código (sem ponto e vírgula, aspas simples), mas o projeto ainda não foi todo formatado. Rode só nos arquivos que você mexeu: `npx prettier --write src/main/updater.ts`.
 
-- `AGENT_OFFICE_VIEW=2d` (ou `iso`) abre nesse visual sem mexer nas configurações; vale para `npm run dev`, capturas e `npm run bench` (o relatório traz RAM e CPU de cada processo).
 - `AGENT_OFFICE_SHOTS="out/shot:3000,8000"` salva capturas da janela (escondida) nesses tempos e fecha o app. `AGENT_OFFICE_EVAL="js1|||js2"` roda um trecho antes de cada captura; em dev, `window.__game`, `__state`, `__panel` e `__dialog` ficam disponíveis. Um trecho `keys:N Enter Alt+Right =texto ;; js` aperta teclas de verdade antes (Enter clica o botão em foco, Tab anda; `=texto` digita, `_` é espaço) e depois roda o js: serve para testar o app só pelo teclado. No modo demo, quem você contrata ou chama finge o trabalho (pede para rodar os testes e entrega um resultado) sem abrir o Claude Code.
 - `AGENT_OFFICE_MEETING_WAV=<arquivo.wav>` alimenta a sala de reunião com o WAV no lugar do microfone; `npm run native` compila o ajudante de áudio do sistema (macOS).
 - `npm run contrast` mostra a razão de contraste dos textos do HUD, lida de `src/renderer/src/styles/`; `npm test` falha se algum par ficar abaixo de AA (4,5:1).

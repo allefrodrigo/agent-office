@@ -17,7 +17,6 @@ export interface BridgeStatus {
 export interface Settings {
   playerName: string
   playerLook: Look
-  pixelSize: number
   defaultModel: string
   /** '' = the model's default effort. */
   defaultEffort: EffortLevel | ''
@@ -52,7 +51,7 @@ export interface Settings {
   updateChannel?: UpdateChannel
   /** MCP servers turned off in Bastidores: every office agent starts with them off. */
   disabledMcp?: string[]
-  /** Configurações → Vídeo: shadows, fps limit, effects, battery saver. */
+  /** Configurações → Vídeo: fps limit, effects, battery saver. */
   video: VideoSettings
   /** Configurações → Reuniões: modelos de ata e receitas próprios (o RN-13 completa a seção). */
   meetings: MeetingSettings

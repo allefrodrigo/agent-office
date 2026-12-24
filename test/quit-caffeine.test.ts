@@ -4,7 +4,7 @@ import type { AgentSummary, BgProcess } from '../src/shared/types'
 const h = vi.hoisted(() => ({
   quit: vi.fn(),
   answers: [] as { response: number; checkboxChecked: boolean }[],
-  shown: [] as { message?: string; checkboxLabel?: string }[],
+  shown: [] as { message?: string; checkboxLabel?: string; checkboxChecked?: boolean }[],
   blockers: new Set<number>(),
   next: 1,
 }))
@@ -13,7 +13,9 @@ vi.mock('electron', () => ({
   app: { quit: h.quit, isPackaged: false, getPath: () => '' },
   dialog: {
     showMessageBox: async (...args: unknown[]) => {
-      const opts = args.at(-1) as { message?: string; checkboxLabel?: string }
+      const opts = args.at(-1) as { message?: string; checkboxLabel?: string; checkboxChecked?: boolean }
+      // what Electron itself does with these options
+      if (opts.checkboxChecked && !opts.checkboxLabel) throw new Error('checkboxChecked requires that checkboxLabel also be passed')
       h.shown.push(opts)
       return h.answers.shift() ?? { response: 1, checkboxChecked: false }
     },
@@ -72,6 +74,17 @@ describe('sair do Agent Office', () => {
     expect(h.quit).toHaveBeenCalledOnce()
     // already confirmed: before-quit lets it through
     expect(q.intercept()).toBe(false)
+  })
+
+  it('sem processo em segundo plano, a pergunta abre sem a caixa de marcar', async () => {
+    const idle = flow()
+    h.answers.push({ response: 0, checkboxChecked: false })
+    expect(await idle.q.ask()).toBe('quit')
+    const busy = flow([agent('Ada')])
+    h.answers.push({ response: 2, checkboxChecked: false })
+    expect(await busy.q.ask()).toBe('cancelled')
+    expect(h.shown).toHaveLength(2)
+    for (const opts of h.shown) expect(opts).not.toHaveProperty('checkboxLabel')
   })
 
   it('cancelar não sai nem para nada', async () => {

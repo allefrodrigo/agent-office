@@ -217,10 +217,6 @@ export abstract class GameInput extends GameMeetings {
     this.wake(1500)
   }
 
-  setPixelSize(n: number): void {
-    this.engine.setPixelSize(n)
-  }
-
   zoom(delta: number): void {
     this.engine.zoomStep(delta)
   }

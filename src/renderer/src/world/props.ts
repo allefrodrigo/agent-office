@@ -1,10 +1,9 @@
 import * as THREE from 'three'
 import type { RoutineLed, RoutinesView } from '@shared/routines'
-import { animated } from './merge'
 import { box, cylinder, panel } from './kit'
 import { shared } from './dispose'
 import { canvas, pixelTexture } from './textures'
-import { live, px } from './pixel-tag'
+import { animated, live, px } from './pixel-tag'
 
 // Live pieces of the office: the spending board, the routines board and the limit alarm.
 

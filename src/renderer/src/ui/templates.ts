@@ -1,12 +1,12 @@
-import { HAIR_COLORS, HAIR_STYLE_INFO, HAIR_STYLES, lookFromSeed, PANTS_COLORS, SHIRT_COLORS, SKIN_TONES } from '@shared/describe'
+import { lookFromSeed } from '@shared/describe'
 import { projectFor } from '@shared/projects'
 import { renderInstruction, TEMPLATE_LIMITS, TEMPLATE_VARS, templatesFor, ticketRef, usesTicket } from '@shared/templates'
-import type { AgentSummary, AgentTemplate, Look, OfficePermissionMode, ProjectFloor, Ticket } from '@shared/types'
+import type { AgentSummary, AgentTemplate, OfficePermissionMode, ProjectFloor, Ticket } from '@shared/types'
 import type { State } from '../state'
 import { h, icon } from './dom'
 import { brainFields, cleanError, confirmDialog, EFFORTS, field, MODELS, modal, MODES } from './modals'
 import { portrait } from './portrait'
-import { in2d, wardrobe } from './wardrobe'
+import { wardrobe } from './wardrobe'
 import './templates.css'
 
 type Toast = (t: string, k?: 'info' | 'ok' | 'err') => void
@@ -23,61 +23,6 @@ function templateMeta(t: AgentTemplate, state: State): string {
   return [model, effort, mode, floor].filter(Boolean).join(' · ')
 }
 
-/** Skin, hair, cut, shirt and pants, with a preview and a dice to draw a new one. */
-function lookEditor(initial: Look): { el: HTMLElement; value(): Look } {
-  const look: Look = { ...initial }
-  const preview = h('div', { class: 'look-preview' })
-  const rows: (() => void)[] = []
-  const repaint = () => {
-    preview.replaceChildren(portrait(look, 72))
-    rows.forEach((r) => r())
-  }
-  const swatches = (key: 'skin' | 'hair' | 'shirt' | 'pants', colors: string[]) => {
-    const row = h('div', { class: 'swatches' })
-    for (const c of colors) {
-      const b = h('button', { class: 'swatch', style: `background:${c}`, type: 'button', title: c })
-      b.addEventListener('click', () => {
-        look[key] = c
-        repaint()
-      })
-      row.append(b)
-    }
-    rows.push(() => row.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', colors[i] === look[key])))
-    return row
-  }
-  const styles = h('div', { class: 'swatches' })
-  for (let i = 0; i < HAIR_STYLES; i++) {
-    const b = h('button', { class: 'swatch swatch-style', type: 'button', title: HAIR_STYLE_INFO[i].name, 'aria-label': HAIR_STYLE_INFO[i].name }, String(i + 1))
-    b.addEventListener('click', () => {
-      look.hairStyle = i
-      repaint()
-    })
-    styles.append(b)
-  }
-  rows.push(() => styles.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === look.hairStyle)))
-  const dice = h('button', { class: 'btn btn-small', type: 'button', title: 'Sortear outra aparência' }, icon('reset', 13), 'Sortear')
-  dice.addEventListener('click', () => {
-    Object.assign(look, lookFromSeed(String(Math.random())))
-    repaint()
-  })
-  const el = h(
-    'div',
-    { class: 'look-editor tpl-look' },
-    h('div', { class: 'tpl-look-side' }, preview, dice),
-    h(
-      'div',
-      { class: 'look-fields' },
-      field('Pele', swatches('skin', SKIN_TONES)),
-      field('Cabelo', swatches('hair', HAIR_COLORS)),
-      field('Corte', styles),
-      field('Camiseta', swatches('shirt', SHIRT_COLORS)),
-      field('Calça', swatches('pants', PANTS_COLORS)),
-    ),
-  )
-  repaint()
-  return { el, value: () => ({ ...look }) }
-}
-
 /**
  * Create or edit a template in its own dialog, above whatever is open. `initial.id`
  * set = edit that one. Resolves the template as stored, or null if the player gave up.
@@ -87,7 +32,7 @@ export function openTemplateEditor(root: HTMLElement, state: State, initial: Par
     const editing = !!initial.id && state.settings.templates?.some((t) => t.id === initial.id)
     const name = h('input', { class: 'input', value: initial.name ?? '', maxlength: TEMPLATE_LIMITS.name, placeholder: 'Ex.: Revisor de PR' })
     const firstLook = initial.look ?? lookFromSeed(initial.name || String(Math.random()))
-    const look = in2d() ? wardrobe(firstLook) : lookEditor(firstLook)
+    const look = wardrobe(firstLook)
     const brain = brainFields({ model: initial.model ?? '', effort: initial.effort ?? '' }, true)
     const mode = h('select', { class: 'input' }, ...MODES.map((m) => h('option', { value: m.value }, m.label)))
     mode.value = initial.permissionMode ?? state.settings.defaultPermissionMode

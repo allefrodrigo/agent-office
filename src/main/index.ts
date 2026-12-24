@@ -598,6 +598,8 @@ app.whenReady().then(async () => {
     broadcast: (wait) => broadcast({ type: 'quit', wait }),
   })
   quitFlow = quit
+  // Screenshot and bench runs close by themselves: no question on screen, even with demo agents busy.
+  if (process.env.AGENT_OFFICE_SHOTS || process.env.AGENT_OFFICE_BENCH) quit.allow()
 
   // Durable saves on kill, crash and sleep (AO-26); backups, restore, export and import (AO-25).
   const flushAll = () => {

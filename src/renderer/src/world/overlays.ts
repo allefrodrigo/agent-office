@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import { botTagTitle, type BotTagInfo } from './bot-tag'
-import type { Viewport } from './viewport'
+import type { PixelEngine } from '../pixel/engine'
 
 export type BubbleKind = 'work' | 'wait' | 'done' | 'error' | 'idle' | 'talk'
 
@@ -131,7 +131,7 @@ export class Overlays {
 
   constructor(
     private root: HTMLElement,
-    private engine: Viewport,
+    private engine: PixelEngine,
   ) {}
 
   /** HTML elements following the world: name tags plus zone labels. */

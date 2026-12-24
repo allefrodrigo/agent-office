@@ -93,8 +93,13 @@ describe('Store: carga e migração das configurações', () => {
   })
 
   it('vídeo: campo ruim volta ao padrão, os bons ficam', () => {
-    write({ settings: { video: { shadows: false, fpsLimit: 45, effects: 'reduced', extra: 1 } } })
-    expect(new Store().settings.video).toEqual({ ...DEFAULT_VIDEO, shadows: false, effects: 'reduced' })
+    write({ settings: { video: { fpsLimit: 45, effects: 'reduced', extra: 1 } } })
+    expect(new Store().settings.video).toEqual({ ...DEFAULT_VIDEO, effects: 'reduced' })
+  })
+
+  it('vídeo: ajustes do antigo visual 3D abrem em 2D, sem os campos dele', () => {
+    write({ settings: { pixelSize: 4, video: { shadows: true, shadowMapSize: 2048, fpsLimit: 60, effects: 'full', batterySaver: false, view: 'iso' } } })
+    expect(new Store().settings.video).toEqual({ fpsLimit: 60, effects: 'full', batterySaver: false })
   })
 
   it('JSON truncado não derruba o app: volta aos padrões', () => {

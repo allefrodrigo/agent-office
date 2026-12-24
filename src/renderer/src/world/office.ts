@@ -1,7 +1,6 @@
 import * as THREE from 'three'
 import * as F from './furniture'
 import { box, mat } from './kit'
-import { mergeStatic } from './merge'
 import { BENCH_X, BOSS_DESK, BOSS_SEAT, DESKS, DOOR_H, ELEVATOR, GROUND_MEETING, H, LOUNGE, PARTITIONS, ROOM_WALL_H, ROOM_WALL_T, W, WALL_H, ZONES, type Partition, type Zone } from './layout'
 import { meetingRoom, type MeetingRoomView } from './meeting-room'
 import { Grid } from './pathfinding'
@@ -15,8 +14,6 @@ import { px } from './pixel-tag'
 export interface Office {
   group: THREE.Group
   grid: Grid
-  /** The room walls, for the 3D view's through-wall silhouettes (layout.ts behindWall). */
-  walls: Partition[]
   floor: THREE.Mesh
   deskScreens: Screen[]
   update(dt: number): void
@@ -271,9 +268,6 @@ export function buildOffice(): GroundFloor {
   // ---------- Sala de reunião in the front-left corner (RN-16) ----------
   const meeting = meetingRoom(GROUND_MEETING, place, grid, loops, '#d97757', group)
 
-  // every box that never moves becomes one mesh per material (AO-30)
-  mergeStatic(group)
-
   // ---------- elevator animation ----------
   let doorOpen = 0
   let doorTimer = 0
@@ -281,7 +275,6 @@ export function buildOffice(): GroundFloor {
   return {
     group,
     grid,
-    walls: PARTITIONS,
     floor,
     deskScreens,
     tv,

@@ -98,7 +98,7 @@ export function runBench(w: BrowserWindow, file: string): void {
           ? { crm: await w.webContents.executeJavaScript(`window.__crmBench(${seconds * 1000})`) }
           : await w.webContents.executeJavaScript(`window.__perf.record(${seconds * 1000}, ${paced})`)
         const gpu = app.getGPUFeatureStatus()
-        // RAM and CPU of every Electron process (the 3D view's cost lives mostly in the GPU process)
+        // RAM and CPU of every Electron process
         const processes: Record<string, { mb: number; cpu: number }> = {}
         for (const m of app.getAppMetrics()) {
           const p = (processes[m.type] ??= { mb: 0, cpu: 0 })
@@ -109,7 +109,6 @@ export function runBench(w: BrowserWindow, file: string): void {
           version: app.getVersion(),
           date: new Date().toISOString(),
           demo: process.env.AGENT_OFFICE_DEMO ?? '',
-          view: process.env.AGENT_OFFICE_VIEW || 'settings',
           memoryMB: Object.values(processes).reduce((n, p) => n + p.mb, 0),
           processes,
           paced,

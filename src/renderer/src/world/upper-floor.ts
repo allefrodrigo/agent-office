@@ -4,7 +4,6 @@ import * as F from './furniture'
 import { beacon, costBoard, routinesBoard, sign } from './props'
 import { meetingRoom, type MeetingRoomView } from './meeting-room'
 import { workstation } from './workstation'
-import { mergeStatic } from './merge'
 import { CORRIDOR, DIRECTOR_RECT, DOOR_H, ELEVATOR, H, W, WALL_FACE, type ProjectPlan, type SectorRoom } from './layout'
 import { buildPartitions, buildShell, CALM_BEACON, type Office } from './office'
 import { setNightLights } from './night'
@@ -154,8 +153,6 @@ export function buildUpperFloor(plan: ProjectPlan, brand: Brand): UpperFloor {
   place(money.group, 0.06, 5, Math.PI / 2, 1.0)
   const alarm = beacon()
   place(alarm.group, 0.04, 7.6, Math.PI / 2, 1.85)
-  // every box that never moves becomes one mesh per material (AO-30)
-  mergeStatic(group)
 
   let doorOpen = 0
   let doorTimer = 0
@@ -163,7 +160,6 @@ export function buildUpperFloor(plan: ProjectPlan, brand: Brand): UpperFloor {
   return {
     group,
     grid,
-    walls: plan.partitions,
     floor,
     deskScreens,
     plan,

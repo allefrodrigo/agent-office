@@ -1,10 +1,9 @@
 import * as THREE from 'three'
 import * as F from './furniture'
 import { box, cylinder, panel } from './kit'
-import { animated } from './merge'
 import { glow } from './night'
 import { LoopScreen } from './screens'
-import { px } from './pixel-tag'
+import { animated, px } from './pixel-tag'
 
 // A sit-stand desk with someone's setup on it and an ergonomic chair. Each desk number gets its
 // own setup: one monitor, two, an ultrawide, a laptop beside a monitor, or a monitor turned on

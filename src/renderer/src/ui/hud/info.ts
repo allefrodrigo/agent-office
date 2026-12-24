@@ -35,13 +35,7 @@ function procText(cpu: number | null, mem: number): string {
   return `${cpu === null ? '' : `${cpu}% · `}${bytes(mem)}`
 }
 
-/** A bar in square blocks, like the agent badge's memory. */
-function blocks(percent: number, count: number): HTMLElement {
-  const lit = Math.min(count, Math.round((percent / 100) * count))
-  return h('div', { class: 'info-blocks' }, ...Array.from({ length: count }, (_, i) => h('i', { class: i < lit ? 'on' : '' })))
-}
-
-/** 2D: an HP-style gauge for the status window: label, bar, percent and an optional note. */
+/** An HP-style gauge for the status window: label, bar, percent and an optional note. */
 function gauge(label: string, percent: number, note = '', title = ''): HTMLElement {
   return h(
     'div',
@@ -74,8 +68,6 @@ export class InfoCard {
   /** Plan limits and system load; see renderInfo. */
   readonly info: HTMLDivElement = h('div', { class: 'info card hidden', 'data-tour': 'info' })
   private infoOpen = localStorage.getItem(INFO_OPEN_KEY) === '1'
-  /** 2D view: an RPG status window, with a gauge per window instead of the table. */
-  private readonly flat = document.body.classList.contains('view-2d')
 
   constructor(
     private state: State,
@@ -142,48 +134,9 @@ export class InfoCard {
     const cols = new Map<string, string>()
     for (const r of shown) for (const w of r.u.windows) if (w.percent > 0 && !cols.has(w.key)) cols.set(w.key, w.label)
     const now = Date.now()
-    const table = !shown.length
-      ? null
-      : this.flat
-        ? this.party(shown, cols, now)
-        : h(
-          'table',
-          { class: 'info-table' },
-          h('tr', {}, h('th', {}, ''), ...[...cols.values()].map((label) => h('th', {}, label))),
-          ...shown.map((r) =>
-            h(
-              'tr',
-              {},
-              h(
-                'td',
-                {},
-                h(
-                  'div',
-                  { class: 'info-name', title: [r.name, r.email].filter(Boolean).join(' · ') },
-                  h('span', { class: 'info-px', style: `background:${r.color}` }),
-                  h('span', { class: 'info-name-text' }, r.name),
-                  r.agents ? h('span', { class: 'info-agents', title: r.agents === 1 ? '1 agente nesta conta' : `${r.agents} agentes nesta conta` }, String(r.agents)) : null,
-                ),
-              ),
-              ...(r.loggedOut || (r.u.error && !r.u.windows.length)
-                ? [h('td', { colspan: cols.size }, h('span', { class: 'info-flag' }, r.loggedOut ? 'sem login' : 'sem dados'))]
-                : [...cols.keys()].map((key) => {
-                    const w = r.u.windows.find((x) => x.key === key)
-                    if (!w || !w.percent) return h('td', {}, h('span', { class: 'info-zero', title: w ? `${w.label}: nada usado` : 'Esta conta não tem esta janela' }, '—'))
-                    const lvl = contextLevel(w.percent)
-                    const full = r.limitedUntil && w.percent >= 100
-                    return h(
-                      'td',
-                      { title: w.resetsAt ? `Renova ${resetText(w.resetsAt)}` : '' },
-                      h('div', { class: `info-cell ctx-${lvl}` }, h('span', { class: 'ctx-num' }, `${w.percent}%`), blocks(w.percent, 6)),
-                      h('small', {}, full ? `volta ${resetText(r.limitedUntil!)}` : w.resetsAt ? `↻ ${leftText(w.resetsAt - now)}` : ''),
-                    )
-                  })),
-            ),
-          ),
-        )
+    const table = shown.length ? this.party(shown, cols, now) : null
 
-    const sys = st && this.flat
+    const sys = st
       ? [
           h('div', { class: 'info-head' }, h('span', {}, 'Sistema')),
           h(
@@ -191,29 +144,6 @@ export class InfoCard {
             { class: 'info-party' },
             gauge('CPU', st.cpu, '', text.cpuTitle),
             gauge('RAM', memPct, '', `Memória em uso: ${bytes(st.memUsed)} de ${bytes(st.memTotal, 0)}`),
-          ),
-          h(
-            'div',
-            { class: 'info-procs' },
-            h('span', { title: 'Este app: o jogo e a interface' }, 'escritório'),
-            h('b', {}, procText(st.app.cpu, st.app.mem)),
-            h('span', { title: text.agentsTitle }, `agentes (${st.claude.count})`),
-            h('b', {}, procText(st.claude.cpu, st.claude.mem)),
-          ),
-        ]
-      : st
-      ? [
-          h('div', { class: 'info-head' }, h('span', {}, 'Sistema')),
-          h(
-            'div',
-            { class: 'info-sys' },
-            h('div', { class: `ctx-${contextLevel(st.cpu)}`, title: text.cpuTitle }, h('div', { class: 'info-sys-k' }, h('span', {}, 'CPU'), h('span', { class: 'ctx-num' }, `${st.cpu}%`)), blocks(st.cpu, 10)),
-            h(
-              'div',
-              { class: `ctx-${contextLevel(memPct)}`, title: `Memória em uso: ${bytes(st.memUsed)} de ${bytes(st.memTotal, 0)}` },
-              h('div', { class: 'info-sys-k' }, h('span', {}, 'RAM'), h('span', { class: 'ctx-num' }, `${memPct}%`)),
-              blocks(memPct, 10),
-            ),
           ),
           h(
             'div',
@@ -252,7 +182,7 @@ export class InfoCard {
     )
   }
 
-  /** 2D: each account as a party member of a status screen, a gauge per plan window someone used. */
+  /** Each account as a party member of a status screen, a gauge per plan window someone used. */
   private party(shown: InfoRow[], cols: Map<string, string>, now: number): HTMLElement {
     return h(
       'div',
