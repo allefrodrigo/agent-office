@@ -40,7 +40,7 @@ export function runQuitHooks(): void {
   quitHooks.clear()
 }
 
-const plural =(n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 
 /** Resolves when `p` settles or after `ms`, whichever comes first. */
 const settle = (p: Promise<unknown>, ms: number) => Promise.race([p.catch(() => undefined), new Promise((r) => setTimeout(r, ms))])
@@ -89,9 +89,13 @@ export class QuitFlow {
     const pending = this.deps.pending()
     const bg = this.deps.background()
     const win = this.deps.win()
-    const checkboxLabel = bg.length
-      ? `Parar também ${plural(bg.length, 'processo em segundo plano', 'processos em segundo plano')} dos agentes (servidores, vigias)`
-      : undefined
+    // Electron refuses a checked box without a label: with nothing running in the background, neither goes.
+    const checkbox = bg.length
+      ? {
+          checkboxLabel: `Parar também ${plural(bg.length, 'processo em segundo plano', 'processos em segundo plano')} dos agentes (servidores, vigias)`,
+          checkboxChecked: true,
+        }
+      : {}
     const box = (opts: Electron.MessageBoxOptions) => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
 
     if (!working.length && !pending) {
@@ -102,8 +106,7 @@ export class QuitFlow {
         cancelId: 1,
         message: 'Sair do Agent Office?',
         detail: 'Os agentes ficam salvos e voltam quando você abrir de novo, com a conversa onde parou.',
-        checkboxLabel,
-        checkboxChecked: true,
+        ...checkbox,
       })
       if (r.response !== 0) return 'cancelled'
       await this.leave(r.checkboxChecked && bg.length > 0)
@@ -124,8 +127,7 @@ export class QuitFlow {
         `${who}${waits}\n\n` +
         'Esperar: o app sai sozinho quando o último terminar, e nenhuma rotina nova começa até lá.\n' +
         'Interromper: cada agente para onde está. A conversa fica salva; quando você voltar, é só pedir para continuar.',
-      checkboxLabel,
-      checkboxChecked: true,
+      ...checkbox,
     })
     const stopBg = r.checkboxChecked && bg.length > 0
     if (r.response === 2) return 'cancelled'
