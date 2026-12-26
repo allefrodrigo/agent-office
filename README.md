@@ -81,7 +81,7 @@ Mande novas instruções pelo campo de baixo. A sessão continua de onde parou, 
 
 O painel também mostra quanto da janela de contexto a conversa ocupa (como o `/context`), com **Compactar** e **Limpar** a um clique.
 
-No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Vale também para os bots do Chat, que têm os mesmos ajustes no perfil.
+No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Vale também para os bots do Chat. Veja [como mudar um agente](docs/guias/agentes-maquina-e-github.md#mudar-um-agente-que-já-existe).
 
 </td>
 <td width="55%"><img src="docs/img/painel.jpg" alt="Painel do agente Linus com log ao vivo e três ajudantes"></td>
@@ -93,8 +93,6 @@ No próprio cartão do agente, clique no nome para renomear e nas etiquetas para
 <img src="docs/img/quadro.jpg" alt="Quadro kanban com colunas Backlog, A fazer, Fazendo, Revisão e Feito" width="100%">
 
 Kanban com Backlog, A fazer, Fazendo, Revisão e Feito (tecla `T`). **Delegar** entrega o ticket a um agente: ele recebe contexto e critérios de aceite, trabalha, comenta e move o ticket para Revisão. Os agentes abrem e atualizam tickets sozinhos pelas ferramentas `mcp__office__*`. Só pessoas movem para Feito.
-
-**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos repositórios dos seus andares, pelo seu `gh`. E, no cartão de uso do computador, **Liberar RAM** põe agentes parados para dormir, para processos esquecidos e fecha apps pesados; **Liberar CPU** liga o modo Economia e mostra quem mais está usando o processador.
 
 ### 5. Contratar é um clique
 
@@ -138,6 +136,25 @@ O bot roda sozinho no horário ou num evento do escritório e escreve o resultad
 **Automações** mostra a semana de todos os bots num calendário, e uma frase vira agenda: "toda sexta às 17h, resuma a semana". Nos **canais**, como no Slack, você escreve e o bot certo responde; um bot pode pedir ajuda a outro. Os squads do Opensquad viram canais em breve.
 
 No escritório, o agente de um bot tem a etiqueta "bot" no nome. Clique nela e o fio dele abre.
+
+### 9. A máquina e o GitHub à vista
+
+<table>
+<tr>
+<td width="45%"><img src="docs/img/liberar-ram.jpg" alt="Janela Liberar RAM com agentes parados, processos sem dono e apps, cada um com a sua barra"></td>
+<td>
+
+**Liberar RAM e Liberar CPU** ficam no painel de uso do computador. Ponha agentes parados para dormir (a conversa volta na próxima mensagem), pare processos esquecidos, ligue o modo Economia ou feche apps pesados.
+
+**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos seus projetos, com revisão e checks, pelo seu `gh`.
+
+<img src="docs/img/github.jpg" alt="Janela do GitHub com quatro PRs abertos e as etiquetas de revisão e checks">
+
+Passo a passo, limites por sistema e problemas comuns: [guia de agentes, máquina e GitHub](docs/guias/agentes-maquina-e-github.md).
+
+</td>
+</tr>
+</table>
 
 ### E mais
 
