@@ -1,4 +1,4 @@
-// "Liberar RAM" (what holds memory on this machine) and the GitHub window (open issues and PRs).
+// "Liberar RAM" and "Liberar CPU" (what weighs on this machine) and the GitHub window (open issues and PRs).
 
 /** An office agent with nothing to do whose Claude Code still runs. */
 export interface IdleSession {
@@ -14,12 +14,26 @@ export interface OpenApp {
   path: string
   name: string
   mem: number
+  /** % of the whole machine, one decimal. */
+  cpu: number
 }
 
-export interface MemoryView {
+/** An office agent at work, with everything its CLI runs (tests, builds…). */
+export interface WorkingSession {
+  agentId: string
+  name: string
+  /** % of the whole machine; missing where unknown. */
+  cpu?: number
+}
+
+export interface MachineView {
   idle: IdleSession[]
-  /** The biggest first. */
+  /** The busiest first. */
+  working: WorkingSession[]
+  /** The ones holding most memory, the biggest first. */
   apps: OpenApp[]
+  /** The ones using most CPU, the busiest first. */
+  busyApps: OpenApp[]
 }
 
 /** A github.com repository of a floor or of an agent's folder. */

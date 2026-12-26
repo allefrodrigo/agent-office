@@ -94,7 +94,7 @@ No próprio cartão do agente, clique no nome para renomear e nas etiquetas para
 
 Kanban com Backlog, A fazer, Fazendo, Revisão e Feito (tecla `T`). **Delegar** entrega o ticket a um agente: ele recebe contexto e critérios de aceite, trabalha, comenta e move o ticket para Revisão. Os agentes abrem e atualizam tickets sozinhos pelas ferramentas `mcp__office__*`. Só pessoas movem para Feito.
 
-**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos repositórios dos seus andares, pelo seu `gh`. E, no cartão de uso do computador, **Liberar RAM** põe agentes parados para dormir, para processos esquecidos e fecha apps pesados.
+**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos repositórios dos seus andares, pelo seu `gh`. E, no cartão de uso do computador, **Liberar RAM** põe agentes parados para dormir, para processos esquecidos e fecha apps pesados; **Liberar CPU** liga o modo Economia e mostra quem mais está usando o processador.
 
 ### 5. Contratar é um clique
 

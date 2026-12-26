@@ -406,6 +406,11 @@
   transition: background 0.15s, color 0.15s;
 }
 
+.info-free {
+  display: flex;
+  gap: 6px;
+}
+
 .info-more:hover {
   background: rgba(255, 255, 255, 0.08);
   color: var(--text);

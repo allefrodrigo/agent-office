@@ -40,7 +40,7 @@ import { meetingLive, onMeetingLive, setMeetingLive } from './meetings/live'
 import { doNotDisturb, waitingSummary } from '@shared/meeting-map'
 import { CHAT_DEFAULTS, CRM_APP_DEFAULTS } from '@shared/types'
 import { openGithub } from './ui/github'
-import { openMemory } from './ui/memory'
+import { openFree } from './ui/free'
 import { chatShowsAgent, chatStore, mountChat, openChat } from './ui/chat'
 import { closeCrm, crmChatStore, crmScreenOpen, crmStore, mountCrm, openCrm } from './ui/crm'
 import { botOf, onBotsIndex } from './ui/chat/bots-index'
@@ -319,7 +319,7 @@ async function boot(): Promise<void> {
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),
-    memory: () => openMemory(ui, state, toast),
+    free: (what) => openFree(ui, state, toast, what),
     github: () => github(),
     backstage: (tab) =>
       openBackstage(ui, state, {

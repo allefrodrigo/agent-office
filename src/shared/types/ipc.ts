@@ -2,7 +2,7 @@
 
 import type { AccountStatus, PlanUsage } from './accounts'
 import type { BgProcess, ToolsView } from './backstage'
-import type { GithubRepo, GithubView, MemoryView } from './machine'
+import type { GithubRepo, GithubView, MachineView } from './machine'
 import type { AgentBrain, AgentEdit, AgentSummary, AgentTemplate, HireRequest, OfficePermissionMode, ResultChanges, SessionEntry, WorktreeFloor } from './agents'
 import type { AgentResult, AttachmentInput, LogEntry, PermissionDecision, PermissionRequest } from './conversation'
 import type { Ledger, LedgerQuery, LedgerToday } from './ledger'
@@ -412,8 +412,8 @@ export interface OfficeAPI {
   selfUpdate(): Promise<AgentSummary>
   /** Stops a background process (a BgProcess id); an office agent's task stops through its CLI. */
   stopProcess(id: string): Promise<void>
-  /** "Liberar RAM": idle agents still holding memory and the biggest open apps. */
-  memoryView(): Promise<MemoryView>
+  /** "Liberar RAM" and "Liberar CPU": agents idle and at work, and the open apps that weigh most. */
+  machineView(): Promise<MachineView>
   /** Closes an idle agent's Claude Code; the next message resumes the conversation. False = it was busy or already asleep. */
   sleepAgent(agentId: string): Promise<boolean>
   /** Asks an open app (OpenApp.path) to quit, like ⌘Q. */

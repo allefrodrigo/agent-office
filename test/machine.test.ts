@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { githubSlug } from '../src/main/git'
 import { checksOf, ghError, parseIssues, parsePrs } from '../src/main/github'
-import { idleSessions, openApps } from '../src/main/memory'
+import { biggest, busiest, idleSessions, openApps, workingSessions } from '../src/main/machine'
 import type { PsRow } from '../src/main/backstage/procs'
 
-const row = (pid: number, ppid: number, mb: number, args: string): PsRow => ({ pid, ppid, startedAt: 0, cpu: 0, rss: mb * 1024, args })
+const row = (pid: number, ppid: number, mb: number, args: string, cpu = 0): PsRow => ({ pid, ppid, startedAt: 0, cpu, rss: mb * 1024, args })
 const MB = 1024 * 1024
 const sid = '11111111-2222-3333-4444-555555555555'
 
@@ -14,20 +14,26 @@ describe('Liberar RAM', () => {
     expect(idleSessions([{ id: 'a', name: 'Ada', sessionId: sid }, { id: 'b', name: 'Bob', sessionId: 'x' }], rows)).toEqual([{ agentId: 'a', name: 'Ada', mem: 355 * MB }, { agentId: 'b', name: 'Bob' }])
   })
 
+  it('soma a CPU do que cada agente roda, em % da máquina, o mais pesado primeiro', () => {
+    const rows = [row(10, 1, 1, `claude --resume=${sid}`, 5), row(11, 10, 1, 'node vitest', 180), row(20, 1, 1, 'claude', 90)]
+    expect(workingSessions([{ id: 'b', name: 'Bob' }, { id: 'a', name: 'Ada', sessionId: sid }], rows, 10)).toEqual([{ agentId: 'a', name: 'Ada', cpu: 18.5 }, { agentId: 'b', name: 'Bob' }])
+  })
+
   it('junta os ajudantes no app, sem o próprio escritório, sem apps do sistema e sem os pequenos', () => {
     const rows = [
-      row(1, 0, 200, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
-      row(2, 1, 300, '/Applications/Google Chrome.app/Contents/Frameworks/Helper (Renderer).app/Contents/MacOS/Helper (Renderer) --x'),
+      row(1, 0, 200, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', 20),
+      row(2, 1, 300, '/Applications/Google Chrome.app/Contents/Frameworks/Helper (Renderer).app/Contents/MacOS/Helper (Renderer) --x', 45),
       row(3, 0, 800, '/Applications/Agent Office.app/Contents/MacOS/Agent Office'),
       row(4, 0, 900, '/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder'),
-      row(5, 0, 20, '/Applications/Mini.app/Contents/MacOS/Mini'),
+      row(5, 0, 20, '/Applications/Mini.app/Contents/MacOS/Mini', 80),
       row(6, 0, 700, '/Users/x/Applications/Meu.app/Contents/MacOS/Meu'),
       row(7, 0, 700, 'node /Applications/Falso.app/x'),
     ]
-    expect(openApps(rows, '/Users/x', '/Applications/Agent Office.app/Contents/MacOS/Agent Office')).toEqual([
-      { path: '/Users/x/Applications/Meu.app', name: 'Meu', mem: 700 * MB },
-      { path: '/Applications/Google Chrome.app', name: 'Google Chrome', mem: 500 * MB },
-    ])
+    const apps = openApps(rows, '/Users/x', '/Applications/Agent Office.app/Contents/MacOS/Agent Office', 10)
+    const chrome = { path: '/Applications/Google Chrome.app', name: 'Google Chrome', mem: 500 * MB, cpu: 6.5 }
+    expect(biggest(apps)).toEqual([{ path: '/Users/x/Applications/Meu.app', name: 'Meu', mem: 700 * MB, cpu: 0 }, chrome])
+    // Para a CPU conta quem usa, mesmo pequeno.
+    expect(busiest(apps)).toEqual([{ path: '/Applications/Mini.app', name: 'Mini', mem: 20 * MB, cpu: 8 }, chrome])
   })
 })
 

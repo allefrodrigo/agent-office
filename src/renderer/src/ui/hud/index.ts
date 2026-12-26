@@ -37,8 +37,8 @@ export interface HudActions {
   about(): void
   /** Bastidores: background processes, MCP servers and skills. */
   backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void
-  /** "Liberar RAM": what can give memory back. */
-  memory(): void
+  /** "Liberar RAM" and "Liberar CPU": what can take weight off the machine. */
+  free(what: 'ram' | 'cpu'): void
   /** GitHub: open issues and PRs. */
   github(): void
   /** Sair do Agent Office: asks, waits for the agents or interrupts them. */
