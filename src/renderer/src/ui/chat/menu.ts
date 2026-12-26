@@ -22,13 +22,13 @@ export function closeMenu(): boolean {
   return true
 }
 
-export function showMenu(host: HTMLElement, at: HTMLElement | { x: number; y: number }, items: (MenuItem | 'sep')[], label: string): void {
+export function showMenu(host: HTMLElement, at: HTMLElement | { x: number; y: number }, items: (MenuItem | 'sep')[], label: string, cls = ''): void {
   closeMenu()
   const back = document.activeElement instanceof HTMLElement ? document.activeElement : null
   const buttons: HTMLButtonElement[] = []
   const el = h(
     'div',
-    { class: 'ch-menu', role: 'menu', 'aria-label': label },
+    { class: `ch-menu ${cls}`.trim(), role: 'menu', 'aria-label': label },
     items.map((it) => {
       if (it === 'sep') return h('div', { class: 'ch-menu-sep', role: 'separator' })
       const b = h(

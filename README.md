@@ -81,6 +81,8 @@ Mande novas instruções pelo campo de baixo. A sessão continua de onde parou, 
 
 O painel também mostra quanto da janela de contexto a conversa ocupa (como o `/context`), com **Compactar** e **Limpar** a um clique.
 
+No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Nos bots do Chat, os mesmos ajustes ficam no perfil.
+
 </td>
 <td width="55%"><img src="docs/img/painel.jpg" alt="Painel do agente Linus com log ao vivo e três ajudantes"></td>
 </tr>
@@ -91,6 +93,8 @@ O painel também mostra quanto da janela de contexto a conversa ocupa (como o `/
 <img src="docs/img/quadro.jpg" alt="Quadro kanban com colunas Backlog, A fazer, Fazendo, Revisão e Feito" width="100%">
 
 Kanban com Backlog, A fazer, Fazendo, Revisão e Feito (tecla `T`). **Delegar** entrega o ticket a um agente: ele recebe contexto e critérios de aceite, trabalha, comenta e move o ticket para Revisão. Os agentes abrem e atualizam tickets sozinhos pelas ferramentas `mcp__office__*`. Só pessoas movem para Feito.
+
+**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos repositórios dos seus andares, pelo seu `gh`. E, no cartão de uso do computador, **Liberar RAM** põe agentes parados para dormir, para processos esquecidos e fecha apps pesados.
 
 ### 5. Contratar é um clique
 

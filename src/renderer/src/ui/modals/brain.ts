@@ -114,6 +114,22 @@ export function brainFields(initial: { model: string; effort: string }, compact 
   return { model, meter: effort.el, hint, value: () => ({ model: model.value || undefined, effort: effort.value() || undefined }) }
 }
 
+export const SESSION_SIZES = [100_000, 200_000, 400_000, 1_000_000]
+
+/** 200000 → "200 mil tokens" */
+export function tokensLabel(n: number): string {
+  return n >= 1_000_000 ? '1 milhão de tokens' : `${(n / 1000).toLocaleString('pt-BR')} mil tokens`
+}
+
+/** "Tamanho da sessão": how far the conversation grows before Claude Code compacts it. value() undefined = default. */
+export function sessionSize(initial: number | undefined): { select: HTMLSelectElement; hint: HTMLElement; value(): number | undefined } {
+  const sizes = initial && !SESSION_SIZES.includes(initial) ? [...SESSION_SIZES, initial].sort((a, b) => a - b) : SESSION_SIZES
+  const select = h('select', {}, h('option', { value: '' }, 'Padrão do Claude Code'), ...sizes.map((n) => h('option', { value: String(n) }, tokensLabel(n)))) as HTMLSelectElement
+  select.value = initial ? String(initial) : ''
+  const hint = h('span', {}, 'Até onde a conversa cresce antes de ser compactada sozinha. Menor gasta menos; maior lembra mais, até o limite do modelo.')
+  return { select, hint, value: () => Number(select.value) || undefined }
+}
+
 /** Not a <label>: a label would forward clicks on its blank space to the first tile. */
 export function meterField(label: string, meter: HTMLElement): HTMLElement {
   return h('div', { class: 'field' }, h('span', { class: 'field-label' }, label), meter)

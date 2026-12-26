@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { watch } from 'node:fs'
 import { basename } from 'node:path'
-import type { AgentBrain, AgentStatus, AgentSummary, AttachmentInput, HireRequest, LogEntry, OfficePermissionMode, SquadInfo, SquadProgress, SubagentInfo, WorktreeInfo } from '@shared/types'
+import type { AgentBrain, AgentEdit, AgentStatus, AgentSummary, AttachmentInput, HireRequest, LogEntry, OfficePermissionMode, SquadInfo, SquadProgress, SubagentInfo, WorktreeInfo } from '@shared/types'
 import { lookFromSeed } from '@shared/describe'
 import { projectFor } from '@shared/projects'
 import { buildMessage } from '../attachments'
@@ -206,18 +206,86 @@ export abstract class AgentOffice extends AgentBase {
    * bot) says now. They count from the next start of the CLI (the routine clears the context
    * first); a CLI still open between turns gets the model and the mode right away.
    */
-  configure(id: string, patch: { permissionMode?: OfficePermissionMode; model?: string; effort?: AgentBrain['effort'] }): void {
+  configure(id: string, patch: { permissionMode?: OfficePermissionMode; model?: string; effort?: AgentBrain['effort']; sessionTokens?: number; name?: string }): void {
     const agent = this.agents.get(id)
     if (!agent || agent.summary.source !== 'office' || this.busy(agent)) return
     const s = agent.summary
-    const before = { mode: s.permissionMode, model: s.model }
+    const before = { mode: s.permissionMode, model: s.model, tokens: s.sessionTokens }
     if (patch.permissionMode) s.permissionMode = s.bot && patch.permissionMode === 'bypassPermissions' ? 'default' : patch.permissionMode
     if ('model' in patch) s.model = patch.model || undefined
     if ('effort' in patch) s.effort = patch.effort || undefined
+    if (patch.name) this.rename(agent, patch.name)
+    if ('sessionTokens' in patch) this.resize(agent, patch.sessionTokens)
     const q = agent.query
+    if (q && s.sessionTokens !== before.tokens) q.applyFlagSettings({ autoCompactWindow: s.sessionTokens ?? null }).catch(() => undefined)
     if (q && s.model !== before.model) q.setModel(s.model).catch(() => undefined)
     if (q && s.permissionMode !== before.mode) q.setPermissionMode(s.bot ? cliMode(s.permissionMode) : s.permissionMode).catch(() => undefined)
     this.upsert(agent)
+  }
+
+  /**
+   * "Editar agente" in the panel: name, model, permissions and session size of an agent already
+   * hired, at any time and without losing the conversation. A running CLI takes each change now,
+   * and only what it accepted is kept; with no CLI open they count from the next message.
+   */
+  async edit(id: string, patch: AgentEdit): Promise<AgentSummary> {
+    const agent = this.agents.get(id)
+    if (!agent || agent.summary.source !== 'office') throw new Error('Esse agente não está mais no escritório.')
+    const s = agent.summary
+    if (s.bot) throw new Error(`${s.name} é um bot: mude no perfil dele, no Chat.`)
+    const mode = patch.permissionMode
+    if (mode === 'bypassPermissions' && s.role === 'orchestrator') throw new Error('Orquestradores nunca rodam em "Sem pedir nada". Escolha outra permissão.')
+    if (mode === 'bypassPermissions' && mode !== s.permissionMode && agent.query && !agent.canBypass) {
+      // The CLI only takes this mode when it starts: close it, and the next message resumes the conversation.
+      if (this.busy(agent) || agent.bg?.size) throw new Error(`Para ligar "Sem pedir nada", espere ${s.name} terminar o que está rodando.`)
+      this.closeProcess(agent)
+    }
+    const live = async (change: (q: NonNullable<Agent['query']>) => Promise<unknown>): Promise<void> => {
+      const q = agent.query
+      if (!q) return
+      try {
+        await change(q)
+      } catch (err) {
+        // A CLI that ended meanwhile reads the new value when it starts again.
+        if (agent.query === q) throw new Error(`O Claude Code não aceitou a mudança: ${err instanceof Error ? err.message : String(err)}`, { cause: err })
+      }
+    }
+    try {
+      if (patch.name) this.rename(agent, patch.name)
+      if (mode && mode !== s.permissionMode) {
+        await live((q) => q.setPermissionMode(mode))
+        s.permissionMode = mode
+      }
+      if (patch.model !== undefined && (patch.model || undefined) !== s.model) {
+        const model = patch.model || undefined
+        await live((q) => q.setModel(model))
+        s.model = model
+      }
+      if (patch.sessionTokens !== undefined && (patch.sessionTokens || undefined) !== s.sessionTokens) {
+        const tokens = patch.sessionTokens || undefined
+        await live((q) => q.applyFlagSettings({ autoCompactWindow: tokens ?? null }))
+        this.resize(agent, tokens)
+      }
+    } finally {
+      // Dismissed while the CLI answered: do not bring it back to the window.
+      if (this.agents.get(id) === agent) this.upsert(agent)
+    }
+    return { ...s }
+  }
+
+  private rename(agent: Agent, name: string): void {
+    if (name === agent.summary.name) return
+    agent.summary.name = name
+    if (agent.query) agent.renamed = true
+  }
+
+  /** The session's new size; the memory gauge follows now when it shrank, else on the next exact reading. */
+  private resize(agent: Agent, tokens: number | undefined): void {
+    const s = agent.summary
+    if (tokens === s.sessionTokens) return
+    s.sessionTokens = tokens
+    if (s.context && tokens && tokens < s.context.max) this.setContext(agent, s.context.used, tokens)
+    this.readContext(agent)
   }
 
   /** Demo mode: moves a simulated cycle along. */
@@ -276,6 +344,7 @@ export abstract class AgentOffice extends AgentBase {
       model: defaults.model || undefined,
       effort: defaults.effort || undefined,
       accounts: defaults.accounts?.length ? defaults.accounts : undefined,
+      ...(defaults.sessionTokens ? { sessionTokens: defaults.sessionTokens } : {}),
       permissionMode: defaults.permissionMode,
       status: 'idle',
       activity,
@@ -299,7 +368,7 @@ export abstract class AgentOffice extends AgentBase {
     if (!agent || agent.summary.source !== 'office' || agent.demo) return
     const built = attachments.length ? buildMessage(text, attachments) : { content: text as Prompt, infos: [] }
     const { infos } = built
-    const content = this.withShellNotes(agent, built.content)
+    const content = this.withRename(agent, this.withShellNotes(agent, built.content))
     this.addLog(agent, 'user', display ?? text, undefined, undefined, infos.length ? infos : undefined)
     // A new instruction replaces any undelivered result.
     this.dropResults(id)
@@ -349,6 +418,14 @@ export abstract class AgentOffice extends AgentBase {
     return typeof content === 'string' ? `${head}\n\n${content}` : [{ type: 'text', text: head }, ...content]
   }
 
+  /** Tells a running CLI its new name, once. A slash command must stay first, so it waits for the next message. */
+  private withRename(agent: Agent, content: Prompt): Prompt {
+    if (!agent.renamed || (typeof content === 'string' && content.startsWith('/'))) return content
+    agent.renamed = false
+    const head = `(The user renamed you: your name in this office is now ${agent.summary.name}.)`
+    return typeof content === 'string' ? `${head}\n\n${content}` : [{ type: 'text', text: head }, ...content]
+  }
+
   compact(id: string): void {
     const agent = this.agents.get(id)
     if (!agent || agent.summary.source !== 'office' || !agent.started || this.busy(agent)) return
@@ -386,6 +463,24 @@ export abstract class AgentOffice extends AgentBase {
     this.addLog(agent, 'system', note)
     this.setStatus(agent, 'idle', 'Memória limpa, esperando instruções')
     this.upsert(agent)
+  }
+
+  /** Agents whose CLI is open with nothing to do: closing it loses nothing running. */
+  sleepable(): AgentSummary[] {
+    return [...this.agents.values()].filter((a) => this.canSleep(a)).map((a) => a.summary)
+  }
+
+  private canSleep(a: Agent): boolean {
+    return !!a.query && !a.demo && !this.busy(a) && !a.compacting && !a.shell && !a.bg?.size && !a.summary.subagents?.length
+  }
+
+  /** "Liberar RAM": closes an idle agent's CLI. It stays in the office and the next message resumes the conversation. */
+  sleep(id: string): boolean {
+    const agent = this.agents.get(id)
+    if (!agent || !this.canSleep(agent)) return false
+    this.closeProcess(agent)
+    this.addLog(agent, 'system', 'Dormindo para liberar memória. A próxima mensagem continua a conversa.')
+    return true
   }
 
   isBusy(id: string): boolean {

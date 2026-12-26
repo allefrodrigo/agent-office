@@ -13,6 +13,7 @@ import {
   cleanAccounts,
   cleanBotDraft,
   cleanBotFlags,
+  cleanAgentEdit,
   cleanBrain,
   cleanChatSettings,
   cleanDelegateTarget,
@@ -107,6 +108,18 @@ describe('cleanBrain', () => {
   })
   it('aceita ids com contexto de 1M', () => {
     expect(cleanBrain({ model: 'claude-opus-5-5[1m]' }, accounts).model).toBe('claude-opus-5-5[1m]')
+  })
+})
+
+describe('cleanAgentEdit', () => {
+  it('limpa o nome e aceita os padrões', () => {
+    expect(cleanAgentEdit({ name: '  Ada   Lovelace ', model: '', permissionMode: 'plan', sessionTokens: 0 })).toEqual({ name: 'Ada Lovelace', model: '', permissionMode: 'plan', sessionTokens: 0 })
+    expect(cleanAgentEdit({ sessionTokens: 200_000 })).toEqual({ sessionTokens: 200_000 })
+  })
+  it('recusa nome vazio ou longo, valores fora da lista e campos a mais', () => {
+    expect(() => cleanAgentEdit({ name: '  ' })).toThrow('Dê um nome')
+    expect(() => cleanAgentEdit({ name: 'x'.repeat(41) })).toThrow('Dê um nome')
+    for (const bad of [{ model: 'rm -rf /' }, { permissionMode: 'root' }, { sessionTokens: 5 }, { sessionTokens: 2_000_000 }, { cwd: '/' }, null]) expect(() => cleanAgentEdit(bad)).toThrow('Mudança inválida')
   })
 })
 

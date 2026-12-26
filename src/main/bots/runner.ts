@@ -72,7 +72,7 @@ export interface BotHost {
   sendMessage(id: string, text: string, display?: string, attachments?: AttachmentInput[]): void
   runCommand(id: string, command: string): Promise<void>
   clearContext(id: string, note?: string): void
-  configure(id: string, patch: { permissionMode?: OfficePermissionMode; model?: string; effort?: EffortLevel }): void
+  configure(id: string, patch: { permissionMode?: OfficePermissionMode; model?: string; effort?: EffortLevel; sessionTokens?: number; name?: string }): void
   interrupt(id: string): Promise<void>
   fire(id: string): void
   pendingRequests(): PermissionRequest[]
@@ -433,7 +433,7 @@ export class BotRunner extends EventEmitter {
     // Each scheduled run starts a fresh conversation, so the context does not grow day after day.
     if (!bot.demo) {
       m.clearContext(a.id, 'Rodada de automação: conversa nova. A memória e as últimas mensagens do fio vão junto.')
-      m.configure(a.id, { permissionMode: safeMode(bot.permissionMode), model: bot.model, effort: bot.effort })
+      m.configure(a.id, { name: bot.name, permissionMode: safeMode(bot.permissionMode), model: bot.model, effort: bot.effort, sessionTokens: bot.sessionTokens })
     }
     const context = recentContext(this.d.store.thread(bot.id).all(), BOT_LIMITS.context, { [bot.id]: bot.name })
     const text = [runHeader(trigger, at), task.trim(), context].filter(Boolean).join('\n\n')
@@ -505,7 +505,7 @@ export class BotRunner extends EventEmitter {
       this.d.store.update(bot)
       if (a && !bot.demo && !m.isBusy(a.id) && !this.active.has(bot.id)) m.fire(a.id)
     } else if (a && !bot.demo) {
-      m.configure(a.id, { permissionMode: safeMode(bot.permissionMode), model: bot.model, effort: bot.effort })
+      m.configure(a.id, { name: bot.name, permissionMode: safeMode(bot.permissionMode), model: bot.model, effort: bot.effort, sessionTokens: bot.sessionTokens })
     }
     this.changed()
   }
@@ -546,7 +546,7 @@ export class BotRunner extends EventEmitter {
     const hiring = this.hiring.get(bot.id)
     if (hiring) return hiring
     const cwd = this.cwdOf(bot)
-    const defaults: Defaults = { model: bot.model, effort: bot.effort, accounts: bot.accounts, permissionMode: safeMode(bot.permissionMode) }
+    const defaults: Defaults = { model: bot.model, effort: bot.effort, sessionTokens: bot.sessionTokens, accounts: bot.accounts, permissionMode: safeMode(bot.permissionMode) }
     const as: BotIdentity = { bot: bot.id, name: bot.name, look: bot.look }
     if (bot.demo) return this.adopt(bot.id, m.demoAgent(bot.name, cwd, as))
     const saved = bot.worktree ? this.d.store.worktree(bot.id) : undefined

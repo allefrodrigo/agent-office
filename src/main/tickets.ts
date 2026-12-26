@@ -233,6 +233,15 @@ export class TicketBoard extends EventEmitter {
     return t
   }
 
+  /** The agent has a new name: the tickets it holds show it. */
+  agentRenamed(agentId: string, name: string): void {
+    for (const t of this.data.tickets) {
+      if (t.assignee?.id !== agentId || t.assignee.name === name) continue
+      t.assignee = { ...t.assignee, name }
+      this.changed(t)
+    }
+  }
+
   /** The agent left the office: keep its name on the ticket, drop the live link. */
   agentLeft(agentId: string): void {
     for (const t of this.data.tickets) {

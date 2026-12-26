@@ -59,6 +59,10 @@ export interface Agent {
   compacting?: boolean
   /** The account ran out of plan during this turn; resetsAt in ms when known. */
   limitHit?: { resetsAt?: number }
+  /** Renamed while its CLI runs, which still has the old name in its prompt: the next message says so. */
+  renamed?: boolean
+  /** The running CLI was started able to switch to "Sem pedir nada". */
+  canBypass?: boolean
   /** Account the player picked outside the pool after a limit; used while the pool has no room. */
   borrowed?: string
   /** Orchestrators: the squad, read again from disk before each run. */

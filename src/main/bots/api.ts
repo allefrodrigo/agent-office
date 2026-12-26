@@ -92,12 +92,13 @@ export function botsApi(d: BotsApiDeps) {
         // Fields the form does not send stay as they were, or go when the draft dropped them.
         model: draft.model,
         effort: draft.effort,
+        sessionTokens: draft.sessionTokens,
         accounts: draft.accounts,
         cwd: draft.cwd,
         templateId: draft.templateId ?? before.templateId,
         updatedAt: at,
       }
-      for (const k of ['model', 'effort', 'accounts', 'cwd', 'templateId'] as const) if (bot[k] === undefined) delete bot[k]
+      for (const k of ['model', 'effort', 'sessionTokens', 'accounts', 'cwd', 'templateId'] as const) if (bot[k] === undefined) delete bot[k]
       store.update(bot)
       runner.updated(before, bot)
       return runner.view(bot)

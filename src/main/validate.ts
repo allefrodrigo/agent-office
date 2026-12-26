@@ -18,6 +18,7 @@ import {
   MESSAGE_CATEGORIES,
   ROUTINE_LIMITS,
   SENSITIVE_KINDS,
+  SESSION_TOKENS,
 } from '@shared/types'
 import { EMAIL_RE, isDay, isMonth, normalizePhone } from '@shared/crm'
 import type { VideoSettings } from '@shared/video'
@@ -29,6 +30,7 @@ import { loadMeetingRecipes, loadMeetingTemplates, type Floors } from './meeting
 import type {
   Account,
   AgentBrain,
+  AgentEdit,
   AgentSummary,
   AttachmentInput,
   BotDraft,
@@ -172,6 +174,30 @@ export function cleanBrain(raw: unknown, accounts: Account[]): AgentBrain {
   // Empty = the project's accounts.
   if ('accounts' in r) brain.accounts = cleanAccountIds(r.accounts, accounts)
   return brain
+}
+
+/** "owner/name" on GitHub. */
+export const githubSlugSchema = z.string().max(200).regex(/^[\w.-]+\/[\w.-]+$/)
+
+/** "Tamanho da sessão", in the range Claude Code takes. */
+export const sessionTokensSchema = z.number().int().min(SESSION_TOKENS.min).max(SESSION_TOKENS.max)
+
+const agentEditSchema = z.strictObject({
+  name: z
+    .string()
+    .max(2000)
+    .transform((s) => s.trim().replace(/\s+/g, ' '))
+    .optional(),
+  model: z.union([z.literal(''), z.string().regex(MODEL_RE)]).optional(),
+  permissionMode: permissionModeSchema.optional(),
+  sessionTokens: z.union([z.literal(0), sessionTokensSchema]).optional(),
+})
+
+/** "Editar agente": only known fields, and a name that is not empty. */
+export function cleanAgentEdit(raw: unknown): AgentEdit {
+  const patch = parse(agentEditSchema, raw, 'Mudança inválida. Feche e abra "Editar agente" de novo.')
+  if (patch.name !== undefined && (!patch.name || patch.name.length > 40)) throw new Error('Dê um nome ao agente (até 40 letras).')
+  return patch
 }
 
 /** Account ids from the renderer that exist, without repeats. */
@@ -627,6 +653,7 @@ export const botDraftSchema = z.object({
   cwd: pathSchema.optional(),
   model: z.union([z.literal(''), z.string().regex(MODEL_RE)]).optional(),
   effort: z.union([z.literal(''), z.enum(EFFORT_LEVELS as [EffortLevel, ...EffortLevel[]])]).optional(),
+  sessionTokens: sessionTokensSchema.optional(),
   accounts: z.array(idSchema).max(50).optional(),
   permissionMode: z.string().max(40).optional(),
   askBefore: z.array(z.enum(SENSITIVE_KINDS as [SensitiveKind, ...SensitiveKind[]])).max(10).optional(),
@@ -674,6 +701,7 @@ export function cleanBotDraft(raw: unknown, ctx: { settings: Pick<Settings, 'pro
     floor: d.floor,
     ...(d.model ? { model: d.model } : {}),
     ...(d.effort ? { effort: d.effort } : {}),
+    ...(d.sessionTokens ? { sessionTokens: d.sessionTokens } : {}),
     ...(d.accounts ? { accounts: cleanAccountIds(d.accounts, ctx.settings.accounts) } : {}),
     permissionMode: mode as BotPermissionMode,
     askBefore: askBefore ? SENSITIVE_KINDS.filter((k) => askBefore.includes(k)) : [...SENSITIVE_KINDS],

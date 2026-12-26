@@ -7,7 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { BOT_COLORS, BOT_LIMITS, SENSITIVE_KINDS, type Bot, type BotEventTrigger, type Channel, type ChatSettings, type OfficeEvent } from '@shared/types'
 import { botsApi, type BotsApi } from '../src/main/bots/api'
 import { BotRunner } from '../src/main/bots/runner'
-import { BotStore } from '../src/main/bots/store'
+import { draftFromBot } from '@shared/bots-view'
+import { BotStore, loadBot } from '../src/main/bots/store'
 import { startBotDemo } from '../src/main/demo'
 import type { AgentManager } from '../src/main/agents'
 import { FakeManager, makeBot } from './helpers/bots'
@@ -99,6 +100,16 @@ describe('botsApi: criar, editar, apagar e duplicar', () => {
     expect(bot.runs).toHaveLength(1)
     expect(bot).not.toHaveProperty('model')
     expect(store.bots).toHaveLength(1)
+  })
+
+  it('tamanho da sessão: salva, sobrevive a uma renomeação e volta ao padrão', () => {
+    expect(api.saveBot(draft({ id: 'gabi', sessionTokens: 200_000 })).sessionTokens).toBe(200_000)
+    const renamed = api.saveBot({ ...draftFromBot(store.bot('gabi')!), name: 'Gabriela' })
+    expect(renamed).toMatchObject({ name: 'Gabriela', sessionTokens: 200_000 })
+    expect(loadBot(JSON.parse(JSON.stringify(renamed)))!.sessionTokens).toBe(200_000)
+    expect(loadBot({ ...renamed, sessionTokens: 5 })).not.toHaveProperty('sessionTokens')
+    expect(() => api.saveBot(draft({ id: 'gabi', sessionTokens: 5 }))).toThrow()
+    expect(api.saveBot(draft({ id: 'gabi' }))).not.toHaveProperty('sessionTokens')
   })
 
   it('apagar leva a pasta, as automações e o lugar nos canais', () => {

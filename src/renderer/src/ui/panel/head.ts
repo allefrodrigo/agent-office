@@ -1,9 +1,12 @@
 import { adviseAgent, memoryLevel } from '@shared/economy'
-import type { AgentSummary } from '@shared/types'
+import type { AgentEdit, AgentSummary } from '@shared/types'
 import { accountChip } from '../accounts'
 import { formatCost, h, icon } from '../dom'
 import { STATUS_LABEL } from '../hud'
-import { cleanError, confirmDialog, EFFORTS } from '../modals'
+import { showMenu, type MenuItem } from '../chat/menu'
+import { openChat } from '../chat/open'
+import { cleanError, confirmDialog, EFFORTS, MODELS, MODES } from '../modals'
+import { SESSION_SIZES, tokensLabel } from '../modals/brain'
 import { renderHelpers } from '../panel-helpers'
 import { osText } from '../os-text'
 import { portrait } from '../portrait'
@@ -14,6 +17,9 @@ import { PanelSearch } from './search'
 
 /** The agent badge: photo with the memory ring, details, memory menu and the rarer actions. */
 export abstract class PanelHead extends PanelSearch {
+  /** The name is being typed: the head is not redrawn under it (that would break accents and the focus). */
+  private renaming: { id: string; stop(): void } | null = null
+
   render(): void {
     if (!this.agentId) return
     const a = this.state.agents.get(this.agentId)
@@ -78,6 +84,8 @@ export abstract class PanelHead extends PanelSearch {
 
   /** The agent's badge: photo ringed by memory use, name, and an LED with what it is doing. Opens for details. */
   protected renderHead(a: AgentSummary, permissionId?: string): void {
+    if (this.renaming?.id === a.id) return
+    this.renaming?.stop()
     const busy = a.status === 'working' || a.status === 'starting' || a.status === 'waiting'
     const office = a.source === 'office'
     const open = this.badgeOpen
@@ -98,7 +106,14 @@ export abstract class PanelHead extends PanelSearch {
           ? h('button', { class: 'btn btn-small btn-warn', onclick: () => this.actions.openItem(a.id, permissionId) }, icon('reply', 13), 'Responder')
           : null,
       )
-    const name = h('span', { class: 'ab-name' }, a.name)
+    const name = office
+      ? h(
+          'button',
+          { class: 'ab-name ab-name-edit', title: a.bot ? `${a.name}: editar o bot no Chat` : `${a.name}: clique para renomear`, onclick: () => (a.bot ? openChat(a.bot) : this.rename(a, name)) },
+          h('span', {}, a.name),
+          icon('edit', 13),
+        )
+      : h('span', { class: 'ab-name' }, a.name)
     this.head.replaceChildren(
       h(
         'div',
@@ -209,7 +224,13 @@ export abstract class PanelHead extends PanelSearch {
         h('button', { class: 'ab-stamp', title: `${a.cwd}\n${osText(this.state.platform).revealTitle}`, onclick: () => window.office.revealPath(a.cwd) }, icon('folder', 12), shortPath(a.cwd)),
         a.worktree ? h('button', { class: 'ab-stamp', title: `Cópia isolada (worktree), só do agente\n${a.worktree.root}\n${osText(this.state.platform).revealTitle}`, onclick: () => window.office.revealPath(a.worktree!.root) }, icon('branch', 12), a.git?.branch || a.worktree.branch) : null,
         remoteStamp(a),
-        a.model ? h('span', { class: 'ab-stamp', title: a.model }, icon('cpu', 12), modelLabel(a.model)) : null,
+        office
+          ? this.pickStamp(a, 'cpu', a.model ? modelLabel(a.model) : 'Modelo padrão', 'Trocar o modelo', () => this.modelItems(a))
+          : a.model
+            ? h('span', { class: 'ab-stamp', title: a.model }, icon('cpu', 12), modelLabel(a.model))
+            : null,
+        office ? this.pickStamp(a, 'check', MODES.find((m) => m.value === a.permissionMode)?.label ?? a.permissionMode, 'Trocar as permissões', () => this.modeItems(a)) : null,
+        office ? this.pickStamp(a, 'database', a.sessionTokens ? `Sessão: ${tokensLabel(a.sessionTokens)}` : 'Sessão padrão', 'Tamanho da sessão: até onde a conversa cresce antes de ser compactada', () => this.sizeItems(a)) : null,
         effort ? h('span', { class: 'ab-stamp', title: 'Esforço' }, icon('gauge', 12), effort) : null,
         a.costUsd ? h('span', { class: 'ab-stamp', title: 'Gasto nesta sessão' }, icon('coin', 12), formatCost(a.costUsd)) : null,
       ),
@@ -226,6 +247,103 @@ export abstract class PanelHead extends PanelSearch {
           : h('button', { class: 'ab-fire', onclick: () => this.actions.closeTerminal(a.id) }, 'Fechar sessão'),
       ),
     )
+  }
+
+  // ---------- editing on the badge ----------
+
+  private async edit(id: string, patch: AgentEdit): Promise<void> {
+    try {
+      const saved = await window.office.editAgent(id, patch)
+      this.actions.toast(`Mudanças de ${saved.name} salvas.`, 'ok')
+    } catch (err) {
+      this.actions.toast(cleanError(err), 'err')
+    }
+  }
+
+  /** The name becomes a field: Enter or a click elsewhere saves, Esc gives up. */
+  private rename(a: AgentSummary, el: HTMLElement): void {
+    const input = h('input', { class: 'ab-name ab-name-input', value: a.name, maxlength: 40, 'aria-label': 'Nome do agente' })
+    let done = false
+    const stop = () => {
+      done = true
+      this.renaming = null
+    }
+    const finish = (save: boolean) => {
+      if (done) return
+      stop()
+      const name = input.value.trim()
+      this.render()
+      if (save && name && name !== a.name) void this.edit(a.id, { name })
+    }
+    this.renaming = { id: a.id, stop }
+    input.addEventListener('keydown', (e) => {
+      if (e.isComposing) return
+      if (e.key === 'Enter') finish(true)
+      else if (e.key === 'Escape') {
+        e.stopPropagation()
+        finish(false)
+      }
+    })
+    input.addEventListener('blur', () => finish(true))
+    el.replaceWith(input)
+    input.focus()
+    input.select()
+  }
+
+  /** A stamp that opens a menu. The menu sits outside the head, so redraws while the agent works leave it open. */
+  private pickStamp(a: AgentSummary, ic: string, text: string, title: string, items: () => MenuItem[]): HTMLElement {
+    const b = h(
+      'button',
+      {
+        class: 'ab-stamp ab-pick',
+        title: a.bot ? 'Editar o bot no Chat' : title,
+        'aria-haspopup': a.bot ? undefined : 'menu',
+        onclick: () => {
+          if (a.bot) return openChat(a.bot)
+          const r = b.getBoundingClientRect()
+          showMenu(this.root, { x: r.left, y: r.bottom + 6 }, items(), title, 'ab-picker')
+        },
+      },
+      icon(ic, 12),
+      text,
+      h('span', { class: 'ab-caret', 'aria-hidden': 'true' }, '▾'),
+    )
+    return b
+  }
+
+  private modelItems(a: AgentSummary): MenuItem[] {
+    const current = a.model ?? ''
+    // A running agent reports the full model id, which is not in the list.
+    const known = MODELS.some((m) => m.value === current)
+    const now: MenuItem[] = known ? [] : [{ label: modelLabel(current), icon: 'check', hint: 'O modelo que ele usa agora.' }]
+    return [
+      ...now,
+      ...MODELS.map((m): MenuItem => ({ label: m.label, hint: m.hint, icon: m.value === current ? 'check' : undefined, run: () => void (m.value !== current && this.edit(a.id, { model: m.value })) })),
+    ]
+  }
+
+  private modeItems(a: AgentSummary): MenuItem[] {
+    // Orchestrators never run without approvals.
+    return MODES.filter((m) => a.role !== 'orchestrator' || m.value !== 'bypassPermissions').map((m) => ({
+      label: m.label,
+      hint: m.hint,
+      danger: m.value === 'bypassPermissions',
+      icon: m.value === a.permissionMode ? 'check' : undefined,
+      run: () => {
+        if (m.value === a.permissionMode) return
+        if (m.value === 'bypassPermissions' && !confirm('Esse agente vai rodar qualquer comando sem perguntar. Continuar?')) return
+        void this.edit(a.id, { permissionMode: m.value })
+      },
+    }))
+  }
+
+  private sizeItems(a: AgentSummary): MenuItem[] {
+    const current = a.sessionTokens ?? 0
+    return [0, ...SESSION_SIZES].map((n) => ({
+      label: n ? tokensLabel(n) : 'Padrão do Claude Code',
+      icon: n === current ? 'check' : undefined,
+      run: () => void (n !== current && this.edit(a.id, { sessionTokens: n })),
+    }))
   }
 
   /** How full the agent's memory is, in ten blocks, with ways to free it. */

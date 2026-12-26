@@ -110,6 +110,13 @@ export abstract class AgentSdk extends AgentOffice {
     // Chat dos bots: the connections not ticked never load in this CLI, and nothing is saved for the folder.
     const denied = s.bot ? deniedServers(bot?.apps(s) ?? [], [...(this.configuredMcp?.() ?? []), ...this.seenMcp], !!this.officeTools) : []
 
+    agent.renamed = false
+    agent.canBypass = !s.bot && s.permissionMode === 'bypassPermissions'
+    const flags = {
+      ...(denied.length ? { deniedMcpServers: denied } : {}),
+      ...(s.sessionTokens ? { autoCompactWindow: s.sessionTokens } : {}),
+    }
+
     const q = query({
       prompt: input,
       options: {
@@ -120,7 +127,7 @@ export abstract class AgentSdk extends AgentOffice {
         permissionMode: s.bot ? cliMode(s.permissionMode) : s.permissionMode,
         // Subagent text comes too (not only tools), for the helper's own log (AO-46).
         forwardSubagentText: true,
-        allowDangerouslySkipPermissions: !s.bot && s.permissionMode === 'bypassPermissions',
+        allowDangerouslySkipPermissions: agent.canBypass,
         ...(budget !== undefined ? { maxBudgetUsd: budget } : {}),
         ...(agent.started ? { resume: s.sessionId } : { sessionId: s.sessionId }),
         systemPrompt: {
@@ -144,7 +151,7 @@ export abstract class AgentSdk extends AgentOffice {
         ...(squad ? { agents: memberAgents(squad) } : {}),
         ...(hooks.length ? { hooks: { PreToolUse: hooks } } : {}),
         ...(this.officeTools ? { mcpServers: { office: this.officeTools(s) } } : {}),
-        ...(denied.length ? { settings: { deniedMcpServers: denied } } : {}),
+        ...(Object.keys(flags).length ? { settings: flags } : {}),
         // Lets the terminal bridge ignore hook events coming from office-managed sessions.
         env: {
           ...accountEnv(account),

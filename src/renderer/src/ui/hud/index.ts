@@ -37,6 +37,10 @@ export interface HudActions {
   about(): void
   /** Bastidores: background processes, MCP servers and skills. */
   backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void
+  /** "Liberar RAM": what can give memory back. */
+  memory(): void
+  /** GitHub: open issues and PRs. */
+  github(): void
   /** Sair do Agent Office: asks, waits for the agents or interrupts them. */
   quit(): void
   /** Modo mini: the office hides and the agents go live on the bottom of the screen. */
@@ -158,6 +162,7 @@ export class Hud {
       this.boardBtn,
       h('button', { class: 'dock-btn', title: 'Relatórios: gasto por projeto, agente e modelo (R)', onclick: () => actions.reports() }, icon('report')),
       h('button', { class: 'dock-btn', title: 'Bastidores: segundo plano, MCP e skills (B)', onclick: () => actions.backstage() }, icon('rack')),
+      h('button', { class: 'dock-btn', title: 'GitHub: issues e PRs abertos (H)', 'aria-label': 'GitHub: issues e PRs abertos', onclick: () => actions.github() }, icon('branch')),
       h('button', { class: 'dock-btn', 'data-tour': 'resume', title: 'Central de resume: retomar sessões recentes', onclick: () => actions.resume() }, icon('history')),
       h('button', { class: 'dock-btn', 'data-tour': 'home', title: 'Ir para minha sala', onclick: () => actions.goHome() }, icon('home')),
       h('button', { class: 'dock-btn', title: 'Modo mini: os agentes na base da tela (M)', onclick: () => actions.mini() }, icon('bot')),

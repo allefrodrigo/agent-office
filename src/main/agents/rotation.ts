@@ -50,8 +50,8 @@ export abstract class AgentRotation extends AgentSdk {
     this.run(agent, CONTINUE_PROMPT)
   }
 
-  /** A CLI process is tied to one login: close it so the next run starts on another account. */
-  private closeProcess(agent: Agent): void {
+  /** Closes the CLI on purpose (another login, or an option it only takes at start): the next run resumes the conversation. */
+  protected closeProcess(agent: Agent): void {
     if (agent.query) this.replaced.add(agent.query)
     agent.input?.close()
     agent.query?.close()

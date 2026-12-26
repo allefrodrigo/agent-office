@@ -16,6 +16,7 @@ export function openShortcuts(root: HTMLElement, platform: string, opts: { tour?
         ['T', 'Quadro de tickets'],
         ['R', 'Relatórios'],
         ['B', 'Bastidores: o que roda em segundo plano, MCP e skills'],
+        ['H', 'GitHub: issues e PRs abertos dos seus projetos'],
         ['I', 'Caixa de entrada: pedidos e resultados esperando você'],
         ['G', 'Sala de reunião do andar em que você está'],
         ['C', 'Chat dos bots: as conversas com os seus bots'],

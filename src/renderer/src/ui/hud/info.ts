@@ -71,7 +71,7 @@ export class InfoCard {
 
   constructor(
     private state: State,
-    private actions: { accounts(): void; backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void },
+    private actions: { accounts(): void; backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void; memory(): void },
     private toast: Toast,
   ) {}
 
@@ -153,6 +153,7 @@ export class InfoCard {
             h('span', { title: text.agentsTitle }, `agentes (${st.claude.count})`),
             h('b', {}, procText(st.claude.cpu, st.claude.mem)),
           ),
+          h('button', { class: 'info-more', title: 'Agentes parados, processos sem dono e apps que ocupam memória', onclick: () => this.actions.memory() }, h('span', {}, 'Liberar RAM'), icon('chevron', 12)),
         ]
       : []
 

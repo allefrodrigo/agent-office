@@ -39,6 +39,8 @@ import { OPEN_AGENT_EVENT } from './ui/meetings/office'
 import { meetingLive, onMeetingLive, setMeetingLive } from './meetings/live'
 import { doNotDisturb, waitingSummary } from '@shared/meeting-map'
 import { CHAT_DEFAULTS, CRM_APP_DEFAULTS } from '@shared/types'
+import { openGithub } from './ui/github'
+import { openMemory } from './ui/memory'
 import { chatShowsAgent, chatStore, mountChat, openChat } from './ui/chat'
 import { closeCrm, crmChatStore, crmScreenOpen, crmStore, mountCrm, openCrm } from './ui/crm'
 import { botOf, onBotsIndex } from './ui/chat/bots-index'
@@ -317,6 +319,8 @@ async function boot(): Promise<void> {
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),
+    memory: () => openMemory(ui, state, toast),
+    github: () => github(),
     backstage: (tab) =>
       openBackstage(ui, state, {
         tab,
@@ -401,6 +405,8 @@ async function boot(): Promise<void> {
     game.focusAgent(id)
   })
 
+  const github = () => openGithub(ui, { toast, project: game.currentProject })
+
   // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox.
   window.addEventListener('keydown', (e) => {
     const a = document.activeElement
@@ -414,6 +420,7 @@ async function boot(): Promise<void> {
     if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) openChat()
     if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop') && crmOn()) openCrm()
     if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) void window.office.petEnter()
+    if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) github()
     if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) hud.toggleInbox()
     if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
       e.preventDefault()
