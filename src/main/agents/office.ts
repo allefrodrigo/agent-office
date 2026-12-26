@@ -227,13 +227,14 @@ export abstract class AgentOffice extends AgentBase {
    * "Editar agente" in the panel: name, model, permissions and session size of an agent already
    * hired, at any time and without losing the conversation. A running CLI takes each change now,
    * and only what it accepted is kept; with no CLI open they count from the next message.
+   * A bot's own record is the caller's to change too (BotRunner.configure), or its next run undoes this.
    */
   async edit(id: string, patch: AgentEdit): Promise<AgentSummary> {
     const agent = this.agents.get(id)
     if (!agent || agent.summary.source !== 'office') throw new Error('Esse agente não está mais no escritório.')
     const s = agent.summary
-    if (s.bot) throw new Error(`${s.name} é um bot: mude no perfil dele, no Chat.`)
     const mode = patch.permissionMode
+    if (mode === 'bypassPermissions' && s.bot) throw new Error('Bots nunca rodam em "Sem pedir nada". Escolha outra permissão.')
     if (mode === 'bypassPermissions' && s.role === 'orchestrator') throw new Error('Orquestradores nunca rodam em "Sem pedir nada". Escolha outra permissão.')
     if (mode === 'bypassPermissions' && mode !== s.permissionMode && agent.query && !agent.canBypass) {
       // The CLI only takes this mode when it starts: close it, and the next message resumes the conversation.
@@ -253,7 +254,7 @@ export abstract class AgentOffice extends AgentBase {
     try {
       if (patch.name) this.rename(agent, patch.name)
       if (mode && mode !== s.permissionMode) {
-        await live((q) => q.setPermissionMode(mode))
+        await live((q) => q.setPermissionMode(s.bot ? cliMode(mode) : mode))
         s.permissionMode = mode
       }
       if (patch.model !== undefined && (patch.model || undefined) !== s.model) {

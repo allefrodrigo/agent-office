@@ -46,6 +46,7 @@ vi.mock('../src/main/git', () => ({ createWorktree: async () => null, changesSin
 
 const { Store } = await import('../src/main/store')
 const { AgentManager } = await import('../src/main/agents')
+const { cliMode } = await import('../src/main/bots/guard')
 
 const flush = () => new Promise((r) => setTimeout(r, 10))
 const done = { type: 'result', subtype: 'success', is_error: false, result: 'ok', total_cost_usd: 0, duration_ms: 1, num_turns: 1 }
@@ -144,13 +145,18 @@ describe('editar agente', () => {
     expect(queries[1].prompts).toEqual(['acorda'])
   })
 
-  it('bots mudam no Chat, e um agente que saiu não muda', async () => {
+  it('bots mudam pelo cartão, menos para "Sem pedir nada"; quem saiu não muda', async () => {
     const m = new AgentManager(new Store())
     const bot = await m.summon(tmpdir(), { permissionMode: 'default', sessionTokens: 200_000 }, false, { bot: 'b1', name: 'Gabi', look: {} as never })
     expect(bot.sessionTokens).toBe(200_000)
-    await expect(m.edit(bot.id, { name: 'X' })).rejects.toThrow('perfil')
-    m.configure(bot.id, { name: 'Gabriela', sessionTokens: undefined })
-    expect(m.agent(bot.id)).toMatchObject({ name: 'Gabriela', sessionTokens: undefined })
+    m.sendMessage(bot.id, 'oi')
+    await flush()
+    // Mesmo trabalhando, e com o modo que o CLI de um bot aceita.
+    const s = await m.edit(bot.id, { name: 'Gabriela', permissionMode: 'plan', sessionTokens: 0 })
+    expect(s).toMatchObject({ name: 'Gabriela', permissionMode: 'plan' })
+    expect(s.sessionTokens).toBeUndefined()
+    expect(queries[0].calls).toEqual([['setPermissionMode', cliMode('plan')], ['applyFlagSettings', { autoCompactWindow: null }]])
+    await expect(m.edit(bot.id, { permissionMode: 'bypassPermissions' })).rejects.toThrow('Bots nunca')
     await expect(m.edit('nada', { name: 'X' })).rejects.toThrow('não está mais')
   })
 })

@@ -81,7 +81,7 @@ Mande novas instruções pelo campo de baixo. A sessão continua de onde parou, 
 
 O painel também mostra quanto da janela de contexto a conversa ocupa (como o `/context`), com **Compactar** e **Limpar** a um clique.
 
-No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Nos bots do Chat, os mesmos ajustes ficam no perfil.
+No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Vale também para os bots do Chat, que têm os mesmos ajustes no perfil.
 
 </td>
 <td width="55%"><img src="docs/img/painel.jpg" alt="Painel do agente Linus com log ao vivo e três ajudantes"></td>

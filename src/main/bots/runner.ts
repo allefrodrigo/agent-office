@@ -475,9 +475,13 @@ export class BotRunner extends EventEmitter {
     this.changed()
   }
 
-  /** Model and effort from the thread's header: they count from the next message. */
-  configure(botId: string, patch: { model?: string; effort?: EffortLevel | '' }): Bot {
+  /** Model and effort from the thread's header, and what the office badge edits: they count from the next message. */
+  configure(botId: string, patch: { model?: string; effort?: EffortLevel | ''; name?: string; permissionMode?: OfficePermissionMode; sessionTokens?: number }): Bot {
     const bot = this.must(botId)
+    if (patch.name) bot.name = patch.name
+    if (patch.permissionMode) bot.permissionMode = safeMode(patch.permissionMode) as Bot['permissionMode']
+    if (patch.sessionTokens) bot.sessionTokens = patch.sessionTokens
+    else if (patch.sessionTokens === 0) delete bot.sessionTokens
     if ('model' in patch) bot.model = patch.model || undefined
     if ('effort' in patch) bot.effort = patch.effort || undefined
     // '' = the floor's default: the field goes, as in bots.json.
@@ -485,7 +489,15 @@ export class BotRunner extends EventEmitter {
     if (!bot.effort) delete bot.effort
     bot.updatedAt = this.now()
     this.d.store.update(bot)
-    if (bot.agentId && !bot.demo) this.d.manager.configure(bot.agentId, { model: bot.model, effort: bot.effort })
+    if (bot.agentId && !bot.demo) {
+      this.d.manager.configure(bot.agentId, {
+        model: bot.model,
+        effort: bot.effort,
+        ...(patch.name ? { name: bot.name } : {}),
+        ...(patch.permissionMode ? { permissionMode: bot.permissionMode } : {}),
+        ...(patch.sessionTokens !== undefined ? { sessionTokens: bot.sessionTokens } : {}),
+      })
+    }
     this.changed()
     return bot
   }

@@ -9,7 +9,7 @@ import { id, type IpcContext } from './context'
 
 /** Agents: hire, summon, talk to them, answer permissions and ack results. */
 export function registerAgentsIpc(ctx: IpcContext): void {
-  const { store, manager, board, bridge, updateBadge, defaultBrain } = ctx
+  const { store, manager, board, bots, botStore, bridge, updateBadge, defaultBrain } = ctx
   ipcMain.handle('office:getLog', (_e, raw: unknown) => manager.getLog(id(raw)))
   ipcMain.handle('office:getSubagentLog', (_e, ...args: unknown[]) => {
     const [agentId, subId] = parse(subagentLogArgsSchema, args, 'ID inválido.')
@@ -40,7 +40,10 @@ export function registerAgentsIpc(ctx: IpcContext): void {
   ipcMain.handle('office:interrupt', (_e, raw: unknown) => manager.interrupt(id(raw)))
   ipcMain.handle('office:compact', (_e, raw: unknown) => manager.compact(id(raw)))
   ipcMain.handle('office:editAgent', async (_e, raw: unknown, patch: unknown) => {
-    const a = await manager.edit(id(raw), cleanAgentEdit(patch))
+    const change = cleanAgentEdit(patch)
+    const a = await manager.edit(id(raw), change)
+    // The bot's record too, so its next runs keep the change.
+    if (a.bot && botStore.bot(a.bot)) bots.configure(a.bot, change)
     board.agentRenamed(a.id, a.name)
     return a
   })

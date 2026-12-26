@@ -4,7 +4,6 @@ import { accountChip } from '../accounts'
 import { formatCost, h, icon } from '../dom'
 import { STATUS_LABEL } from '../hud'
 import { showMenu, type MenuItem } from '../chat/menu'
-import { openChat } from '../chat/open'
 import { cleanError, confirmDialog, EFFORTS, MODELS, MODES } from '../modals'
 import { SESSION_SIZES, tokensLabel } from '../modals/brain'
 import { renderHelpers } from '../panel-helpers'
@@ -109,7 +108,7 @@ export abstract class PanelHead extends PanelSearch {
     const name = office
       ? h(
           'button',
-          { class: 'ab-name ab-name-edit', title: a.bot ? `${a.name}: editar o bot no Chat` : `${a.name}: clique para renomear`, onclick: () => (a.bot ? openChat(a.bot) : this.rename(a, name)) },
+          { class: 'ab-name ab-name-edit', title: `${a.name}: clique para renomear`, onclick: () => this.rename(a, name) },
           h('span', {}, a.name),
           icon('edit', 13),
         )
@@ -230,11 +229,10 @@ export abstract class PanelHead extends PanelSearch {
             ? h('span', { class: 'ab-stamp', title: a.model }, icon('cpu', 12), modelLabel(a.model))
             : null,
         office ? this.pickStamp(a, 'check', MODES.find((m) => m.value === a.permissionMode)?.label ?? a.permissionMode, 'Trocar as permissões', () => this.modeItems(a)) : null,
-        office ? this.pickStamp(a, 'database', a.sessionTokens ? `Sessão: ${tokensLabel(a.sessionTokens)}` : 'Sessão padrão', 'Tamanho da sessão: até onde a conversa cresce antes de ser compactada', () => this.sizeItems(a)) : null,
         effort ? h('span', { class: 'ab-stamp', title: 'Esforço' }, icon('gauge', 12), effort) : null,
         a.costUsd ? h('span', { class: 'ab-stamp', title: 'Gasto nesta sessão' }, icon('coin', 12), formatCost(a.costUsd)) : null,
       ),
-      office && a.context ? this.memoryBlocks(a, busy) : null,
+      office ? this.memoryBlocks(a, busy) : null,
       h(
         'div',
         { class: 'ab-foot' },
@@ -296,10 +294,9 @@ export abstract class PanelHead extends PanelSearch {
       'button',
       {
         class: 'ab-stamp ab-pick',
-        title: a.bot ? 'Editar o bot no Chat' : title,
-        'aria-haspopup': a.bot ? undefined : 'menu',
+        title,
+        'aria-haspopup': 'menu',
         onclick: () => {
-          if (a.bot) return openChat(a.bot)
           const r = b.getBoundingClientRect()
           showMenu(this.root, { x: r.left, y: r.bottom + 6 }, items(), title, 'ab-picker')
         },
@@ -323,8 +320,8 @@ export abstract class PanelHead extends PanelSearch {
   }
 
   private modeItems(a: AgentSummary): MenuItem[] {
-    // Orchestrators never run without approvals.
-    return MODES.filter((m) => a.role !== 'orchestrator' || m.value !== 'bypassPermissions').map((m) => ({
+    // Orchestrators and bots never run without approvals.
+    return MODES.filter((m) => (a.role !== 'orchestrator' && !a.bot) || m.value !== 'bypassPermissions').map((m) => ({
       label: m.label,
       hint: m.hint,
       danger: m.value === 'bypassPermissions',
@@ -348,9 +345,10 @@ export abstract class PanelHead extends PanelSearch {
 
   /** How full the agent's memory is, in ten blocks, with ways to free it. */
   protected memoryBlocks(a: AgentSummary, busy: boolean): HTMLElement {
-    const c = a.context!
-    const level = memoryLevel(c, warnTokens(this.state.settings))
-    const lit = Math.min(10, Math.round(c.percent / 10))
+    // Unknown until the first turn ends.
+    const c = a.context
+    const level = c ? memoryLevel(c, warnTokens(this.state.settings)) : 'ok'
+    const lit = c ? Math.min(10, Math.round(c.percent / 10)) : 0
     const hint =
       level === 'full'
         ? 'Quase cheia. Ao encher, o Claude compacta sozinho e pode esquecer detalhes. Compacte agora ou limpe se a próxima tarefa for outra.'
@@ -365,11 +363,12 @@ export abstract class PanelHead extends PanelSearch {
         { class: 'ab-mem-row' },
         h('span', { class: 'ab-mem-label' }, 'Memória'),
         h('div', { class: 'ab-blocks' }, ...Array.from({ length: 10 }, (_, i) => h('i', { class: i < lit ? 'on' : '' }))),
-        h('span', { class: 'ctx-num', title: `${c.used.toLocaleString('pt-BR')} de ${c.max.toLocaleString('pt-BR')} tokens` }, `${c.percent}%`),
+        h('span', { class: 'ctx-num', title: c ? `${c.used.toLocaleString('pt-BR')} de ${c.max.toLocaleString('pt-BR')} tokens` : 'Aparece depois da primeira resposta' }, c ? `${c.percent}%` : '–'),
+        this.pickStamp(a, 'database', a.sessionTokens ? `Até ${tokensLabel(a.sessionTokens)}` : 'Tamanho padrão', 'Tamanho da memória: até onde a conversa cresce antes de ser compactada', () => this.sizeItems(a)),
         h('button', {
           class: 'btn btn-small',
           title: 'Resume a conversa até aqui (/compact). O agente continua sabendo o essencial.',
-          disabled: busy,
+          disabled: busy || !c,
           onclick: () => window.office.compact(a.id),
         }, 'Compactar'),
         h('button', {
