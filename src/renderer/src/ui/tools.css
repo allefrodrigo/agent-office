@@ -130,3 +130,31 @@ button.tl-row:hover {
 .tl-note.err {
   color: #ff9e9e;
 }
+
+/* Liberar RAM and CPU: the total as in the HUD, and a bar per item */
+.tl-total {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tl-meter {
+  display: block;
+  height: 6px;
+  margin-top: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.tl-meter i {
+  display: block;
+  min-width: 2px;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.backdrop-memory .tl-num {
+  min-width: 52px;
+  text-align: right;
+}

@@ -4,6 +4,7 @@ import { DEFAULT_VIDEO, QUALITY_PRESETS, qualityOf } from '@shared/video'
 import type { State } from '../state'
 import { ageText, isOrphan, isStopping, ownerText, stopProcess, type Toast } from './backstage/shared'
 import { h, icon } from './dom'
+import { gauge } from './hud/info'
 import { cleanError, confirmDialog, modal } from './modals'
 
 /** 1,2 GB, 640 MB */
@@ -25,7 +26,9 @@ export function openFree(root: HTMLElement, state: State, toast: Toast, what: 'r
   let view: MachineView | null = null
   let error = ''
   let busy = false
-  const now = h('p', { class: 'tl-note' })
+  const now = h('div', { class: 'tl-total' })
+  /** The heaviest item on screen: every bar is drawn against it, since a share of the whole machine would be a sliver. */
+  let top = 0
   const sceneEl = h('section', {})
   const workEl = h('section', {})
   const bgEl = h('section', {})
@@ -35,68 +38,88 @@ export function openFree(root: HTMLElement, state: State, toast: Toast, what: 'r
 
   const section = (el: HTMLElement, title: string, note: string, rows: HTMLElement[], action?: HTMLElement) =>
     el.replaceChildren(h('div', { class: 'tl-sec-head' }, h('h3', {}, title), action ?? null), h('p', { class: 'tl-note' }, note), h('div', { class: 'tl-rows' }, ...rows))
-  const row = (title: string, sub: string, num: string, button: HTMLElement) =>
-    h('div', { class: 'tl-row' }, h('span', { class: 'tl-main' }, h('span', { class: 'tl-title' }, title), sub ? h('span', { class: 'tl-sub' }, sub) : null), h('span', { class: 'tl-num' }, num), button)
+  /** `value`: bytes, or % of the CPU; missing where unknown (no bar then). */
+  const row = (title: string, sub: string, value: number | undefined, button: HTMLElement) =>
+    h(
+      'div',
+      { class: 'tl-row' },
+      h(
+        'span',
+        { class: 'tl-main' },
+        h('span', { class: 'tl-title' }, title),
+        sub ? h('span', { class: 'tl-sub' }, sub) : null,
+        value === undefined ? null : h('span', { class: 'tl-meter', 'aria-hidden': 'true' }, h('i', { style: `width:${top ? Math.min(100, (value / top) * 100) : 0}%` })),
+      ),
+      h('span', { class: 'tl-num' }, value === undefined ? '' : what === 'cpu' ? percent(value) : memOf(value)),
+      button,
+    )
+  const heaviest = (...lists: (number | undefined)[][]) => Math.max(0, ...lists.flat().map((n) => n ?? 0))
+  const totalBar = (label: string, pct: number, text: string) => now.replaceChildren(gauge(label, pct), h('p', { class: 'tl-note' }, `${text} As barras dos itens comparam uns com os outros: a cheia é o mais pesado.`))
   const btn = (label: string, aria: string, run: () => void, off = false) => h('button', { class: 'btn btn-small', 'aria-label': aria, disabled: busy || off, onclick: run }, label)
 
   const reading = (empty: string, some: string, n: number) => (error ? `Não consegui ler: ${error}` : !view ? 'Lendo…' : n ? some : empty)
-  const memOf = (n: number | undefined) => (n ? bytes(n) : '')
-  const appRow = (a: MachineView['apps'][number], num: string) => row(a.name, '', num, btn('Fechar', `Fechar ${a.name}`, () => void quit(a.path, a.name)))
+  const memOf = (n: number) => {
+    const all = state.system?.memTotal
+    return all ? `${bytes(n)} · ${percent(Math.round((n / all) * 1000) / 10)}` : bytes(n)
+  }
+  const appRow = (a: MachineView['apps'][number]) => row(a.name, '', what === 'cpu' ? a.cpu : a.mem, btn('Fechar', `Fechar ${a.name}`, () => void quit(a.path, a.name)))
 
   const drawCpu = () => {
-    now.textContent = state.system ? `Em uso agora: ${state.system.cpu}% da CPU. Os números abaixo são a média dos últimos instantes, em % da máquina inteira.` : ''
+    const work = view?.working ?? []
+    const bg = state.backstage.filter((p) => (p.cpu ?? 0) >= 1).sort((a, b) => b.cpu! - a.cpu!)
+    const apps = view?.busyApps ?? []
+    top = heaviest([state.system?.app.cpu], work.map((a) => a.cpu), bg.map((p) => p.cpu), apps.map((a) => a.cpu))
+    if (state.system) totalBar('CPU', state.system.cpu, 'Cada item mostra a média dos últimos instantes, em % da máquina inteira.')
     const video = state.settings.video ?? DEFAULT_VIDEO
     const saver = qualityOf(video) === 'saver'
     section(
       sceneEl,
       'Este escritório',
       saver ? 'O modo Economia está ligado. Para voltar, use Configurações › Vídeo.' : 'O modo Economia desenha a cena a 30 quadros por segundo e com menos efeitos. Os agentes não mudam.',
-      state.system ? [row('Agent Office', '', percent(state.system.app.cpu), btn(saver ? 'Economia ligada' : 'Ligar Economia', 'Ligar o modo Economia', () => void economy(), saver))] : [],
+      state.system ? [row('Agent Office', '', state.system.app.cpu, btn(saver ? 'Economia ligada' : 'Ligar Economia', 'Ligar o modo Economia', () => void economy(), saver))] : [],
     )
-    const work = view?.working ?? []
     section(
       workEl,
       `Agentes trabalhando (${work.length})`,
       reading('Nenhum agente trabalhando.', 'Conta o que cada um está rodando, como testes e builds. Interromper para a tarefa; a conversa fica salva.', work.length),
-      work.map((a) => row(a.name, '', percent(a.cpu), btn('Interromper', `Interromper ${a.name}`, () => void interrupt(a.agentId, a.name)))),
+      work.map((a) => row(a.name, '', a.cpu, btn('Interromper', `Interromper ${a.name}`, () => void interrupt(a.agentId, a.name)))),
     )
-    const bg = state.backstage.filter((p) => (p.cpu ?? 0) >= 1).sort((a, b) => b.cpu! - a.cpu!)
     section(
       bgEl,
       `Processos em segundo plano (${bg.length})`,
       bg.length ? 'O que os agentes deixaram rodando. Confira antes de parar: pode ser algo que você ainda usa.' : 'Nenhum pesando na CPU.',
-      bg.map((p) => row(`${p.ports.length ? `:${p.ports[0]} ` : ''}${p.label}`, `${ownerText(p)} · há ${ageText(p.startedAt)}`, percent(p.cpu), btn(isStopping(p.id) ? 'Parando…' : 'Parar', `Parar ${p.label}`, () => void stopProcess(root, p, toast, draw), isStopping(p.id)))),
+      bg.map((p) => row(`${p.ports.length ? `:${p.ports[0]} ` : ''}${p.label}`, `${ownerText(p)} · há ${ageText(p.startedAt)}`, p.cpu, btn(isStopping(p.id) ? 'Parando…' : 'Parar', `Parar ${p.label}`, () => void stopProcess(root, p, toast, draw), isStopping(p.id)))),
     )
-    const apps = view?.busyApps ?? []
-    section(appsEl, 'Apps que mais usam a CPU', reading('Nenhum app pesando na CPU.', 'Fechar é como apertar ⌘Q: se houver algo sem salvar, o app pergunta.', apps.length), apps.map((a) => appRow(a, percent(a.cpu))))
+    section(appsEl, 'Apps que mais usam a CPU', reading('Nenhum app pesando na CPU.', 'Fechar é como apertar ⌘Q: se houver algo sem salvar, o app pergunta.', apps.length), apps.map(appRow))
   }
 
   const draw = () => {
     appsEl.classList.toggle('hidden', state.platform !== 'darwin')
     if (what === 'cpu') return drawCpu()
     const st = state.system
-    now.textContent = st ? `Em uso agora: ${bytes(st.memUsed)} de ${bytes(st.memTotal)} (${Math.round((st.memUsed / st.memTotal) * 100)}%).` : ''
     const idle = view?.idle ?? []
+    const loose = state.backstage.filter(isOrphan)
+    const apps = view?.apps ?? []
+    top = heaviest([...idle, ...loose, ...apps].map((x) => x.mem))
+    if (st) totalBar('RAM', Math.round((st.memUsed / st.memTotal) * 100), `Em uso agora: ${bytes(st.memUsed)} de ${bytes(st.memTotal)}.`)
     section(
       idleEl,
       `Agentes parados (${idle.length})${total(idle)}`,
       reading('Nenhum agente parado ocupando memória.', 'Dormindo, o agente fica no escritório e a conversa volta na próxima mensagem. O "Sempre permitir" dado na sessão pode ser pedido de novo.', idle.length),
-      idle.map((a) => row(a.name, '', memOf(a.mem), btn('Pôr para dormir', `Pôr ${a.name} para dormir`, () => void sleep([a.agentId])))),
+      idle.map((a) => row(a.name, '', a.mem, btn('Pôr para dormir', `Pôr ${a.name} para dormir`, () => void sleep([a.agentId])))),
       idle.length > 1 ? btn('Pôr todos para dormir', 'Pôr todos para dormir', () => void sleep(idle.map((a) => a.agentId))) : undefined,
     )
-    const loose = state.backstage.filter(isOrphan)
     section(
       looseEl,
       `Processos sem dono (${loose.length})${total(loose)}`,
       loose.length ? 'Sobraram de agentes que já saíram. Confira antes de parar: pode ser algo que você ainda usa.' : 'Nenhum processo esquecido.',
-      loose.map((p) => row(`${p.ports.length ? `:${p.ports[0]} ` : ''}${p.label}`, `era de ${p.owner.name} · há ${ageText(p.startedAt)}`, memOf(p.mem), btn(isStopping(p.id) ? 'Parando…' : 'Parar', `Parar ${p.label}`, () => void stopProcess(root, p, toast, draw), isStopping(p.id)))),
+      loose.map((p) => row(`${p.ports.length ? `:${p.ports[0]} ` : ''}${p.label}`, `era de ${p.owner.name} · há ${ageText(p.startedAt)}`, p.mem, btn(isStopping(p.id) ? 'Parando…' : 'Parar', `Parar ${p.label}`, () => void stopProcess(root, p, toast, draw), isStopping(p.id)))),
     )
-    const apps = view?.apps ?? []
     section(
       appsEl,
       'Apps que mais usam memória',
       reading('Nenhum app grande aberto.', 'Fechar é como apertar ⌘Q: se houver algo sem salvar, o app pergunta.', apps.length),
-      apps.map((a) => appRow(a, memOf(a.mem))),
+      apps.map(appRow),
     )
   }
   const load = async () => {

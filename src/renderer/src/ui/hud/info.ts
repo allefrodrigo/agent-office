@@ -36,7 +36,7 @@ function procText(cpu: number | null, mem: number): string {
 }
 
 /** An HP-style gauge for the status window: label, bar, percent and an optional note. */
-function gauge(label: string, percent: number, note = '', title = ''): HTMLElement {
+export function gauge(label: string, percent: number, note = '', title = ''): HTMLElement {
   return h(
     'div',
     { class: `info-gauge ctx-${contextLevel(percent)}`, title },
