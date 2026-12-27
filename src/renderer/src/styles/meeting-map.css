@@ -16,6 +16,65 @@
   transform: none;
 }
 
+.launch-fold,
+.launch-open {
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line-strong);
+  background: var(--card);
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+
+.launch-fold {
+  align-self: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+}
+
+.launch-fold:hover,
+.launch-open:hover {
+  background: var(--card-solid);
+  color: var(--text);
+}
+
+/* folded: a small tab on the window's edge, above every panel */
+.launch-open {
+  display: none;
+  position: relative;
+  width: 46px;
+  height: 17px;
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+}
+
+.launch-open svg {
+  transform: rotate(90deg);
+}
+
+.floor-launch.folded {
+  top: 0;
+}
+
+.floor-launch.folded > * {
+  display: none;
+}
+
+.floor-launch.folded > .launch-open {
+  display: grid;
+}
+
+.launch-dot {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
 .meeting-launch {
   border-color: rgba(91, 156, 240, 0.45);
 }

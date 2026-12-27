@@ -3,7 +3,7 @@
 import type { AccountStatus, PlanUsage } from './accounts'
 import type { BgProcess, ToolsView } from './backstage'
 import type { GithubRepo, GithubView, MachineView } from './machine'
-import type { AgentBrain, AgentEdit, AgentSummary, AgentTemplate, HireRequest, OfficePermissionMode, ResultChanges, SessionEntry, WorktreeFloor } from './agents'
+import type { AgentBrain, AgentEdit, AgentSummary, AgentTemplate, CalledBack, HireRequest, HistoryEntry, OfficePermissionMode, ResultChanges, SessionEntry, WorktreeFloor } from './agents'
 import type { AgentResult, AttachmentInput, LogEntry, PermissionDecision, PermissionRequest } from './conversation'
 import type { Ledger, LedgerQuery, LedgerToday } from './ledger'
 import type { AppInfo, BridgeStatus, CaffeineMode, QuitWait, Settings, UpdateInstallResult, UpdateStatus } from './settings'
@@ -256,6 +256,15 @@ export interface OfficeAPI {
   interrupt(agentId: string): Promise<void>
   /** Summarizes the conversation so far (/compact) to free up context. */
   compact(agentId: string): Promise<void>
+  /**
+   * A second agent like this one (folder, model, permissions, memory size), ready for its first message; the
+   * original goes on working. `conversation` copies the conversation so far. A bot's copy is a new bot of the Chat.
+   */
+  duplicateAgent(agentId: string, conversation: boolean): Promise<AgentSummary>
+  /** Everyone who already worked here, newest first. */
+  agentHistory(): Promise<HistoryEntry[]>
+  /** Brings someone of the history back to the office. */
+  callBack(kind: HistoryEntry['kind'], id: string): Promise<CalledBack>
   /** Renames an office agent or changes its model, permissions or session size; the conversation goes on. */
   editAgent(agentId: string, patch: AgentEdit): Promise<AgentSummary>
   /** Starts a fresh conversation with the same agent. */

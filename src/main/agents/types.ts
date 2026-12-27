@@ -127,6 +127,14 @@ export interface BotIdentity {
   look: Look
 }
 
+/** An agent that left and comes back as itself: same id, so its spend and history go on. */
+export interface ReturningAgent {
+  id: string
+  name: string
+  look?: Look
+  spentUsd?: number
+}
+
 /**
  * A request answered or dropped, with what was decided: the manager emits it as 'decision'
  * (permission:resolved, sent to the renderer, does not carry the decision).

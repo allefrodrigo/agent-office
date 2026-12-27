@@ -3,10 +3,12 @@
 Este guia mostra como:
 
 - [mudar um agente que já existe](#mudar-um-agente-que-já-existe): nome, modelo, permissões e tamanho da memória;
+- [duplicar um agente](#duplicar-um-agente) e [chamar de volta quem já trabalhou](#chamar-de-volta-quem-já-trabalhou);
+- [recolher os botões do topo](#recolher-os-botões-do-topo);
 - [liberar RAM](#liberar-ram) e [liberar CPU](#liberar-cpu) do computador;
 - [ver issues e PRs abertos](#ver-issues-e-prs-do-github) sem sair do escritório.
 
-As imagens usam dados de exemplo. Os motivos técnicos estão nas decisões [0020](../adr/0020-editar-agente-com-a-sessao-aberta.md), [0021](../adr/0021-liberar-ram-e-cpu.md) e [0022](../adr/0022-github-pelo-gh.md).
+As imagens usam dados de exemplo. Os motivos técnicos estão nas decisões [0020](../adr/0020-editar-agente-com-a-sessao-aberta.md), [0021](../adr/0021-liberar-ram-e-cpu.md), [0022](../adr/0022-github-pelo-gh.md) e [0023](../adr/0023-duplicar-e-chamar-de-volta.md).
 
 ## Mudar um agente que já existe
 
@@ -47,6 +49,40 @@ O tamanho é até onde a conversa cresce antes de o Claude Code compactá-la soz
 ### Agentes de rotinas
 
 O modelo e as permissões do agente de uma rotina vêm da rotina e voltam a valer a cada rodada. Para mudar de vez, edite a rotina.
+
+## Duplicar um agente
+
+Abra os detalhes do cartão e clique em **Duplicar**. O original continua trabalhando, e a cópia chega esperando a primeira instrução.
+
+![Menu Duplicar com as opções conversa nova e conversa até aqui](../img/duplicar.jpg)
+
+| Opção | O que a cópia recebe |
+| --- | --- |
+| **Com uma conversa nova** | Pasta, modelo, esforço, contas, permissões e tamanho da memória. Se o original trabalha numa cópia isolada (worktree), a cópia ganha uma só dela. |
+| **Com a conversa até aqui** | O mesmo, mais o que já foi conversado até agora. Trabalha na mesma pasta do original. |
+
+> [!WARNING]
+> Com a conversa até aqui, os dois mexem nos mesmos arquivos. Dê a eles tarefas que não se cruzem.
+
+- **Bots do Chat:** a cópia é um bot novo, com a função, os ajustes e a memória do original. A conversa e as automações não vão junto.
+- **"Sem pedir nada" não é copiado:** a cópia começa em "Pedir permissão".
+- **Orquestradores de squad** não podem ser duplicados.
+
+## Chamar de volta quem já trabalhou
+
+Clique no relógio na barra de baixo e abra a aba **Agentes e bots**.
+
+<img src="../img/historico-agentes.jpg" alt="Aba Agentes e bots da Central de resume, com Ver para quem está no escritório e Chamar para quem saiu" width="640">
+
+A lista traz os agentes que já trabalharam, mesmo os dispensados, e todos os bots do Chat. **Ver** abre quem está no escritório; **Chamar** traz de volta quem saiu, com o mesmo nome e aparência.
+
+Se a última conversa ainda estiver no disco, ela volta junto. O Claude Code apaga conversas antigas; nesse caso, o agente volta com uma conversa nova, no modelo e nas permissões padrão. Um agente que saiu sem nunca ter recebido uma tarefa não aparece.
+
+## Recolher os botões do topo
+
+Os botões **Reunião**, **Chat** e os outros do topo ficam na frente do que estiver aberto. Clique no **×** ao lado deles para recolhê-los numa alça na borda da janela, e na alça para trazê-los de volta. O app lembra a escolha.
+
+As teclas continuam valendo (`G` para Reunião, `C` para Chat). Um ponto na alça avisa que há algo esperando você.
 
 ## Liberar RAM
 
@@ -126,4 +162,5 @@ A janela só lê: ela não comenta, não fecha e não faz merge. Cada aba mostra
 | "Não achei o GitHub CLI (gh)" | Instale o `gh`, rode `gh auth login` e reabra o app. No Windows, o app procura só por `gh.cmd` no PATH e não encontra o `gh.exe` do instalador oficial. |
 | "Sua conta do gh não enxerga este repositório" | Entre com uma conta que tenha acesso, usando `gh auth login`. |
 | Nenhum repositório na lista | Crie um andar com a pasta de um projeto que tenha remoto no github.com. |
+| "Não consegui copiar a conversa" | O agente ainda não começou a conversar, ou a conversa saiu do disco. Duplique com uma conversa nova. |
 | A memória mostra "–" | O agente ainda não terminou a primeira resposta. |

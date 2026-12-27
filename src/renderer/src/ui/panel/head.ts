@@ -18,6 +18,8 @@ import { PanelSearch } from './search'
 export abstract class PanelHead extends PanelSearch {
   /** The name is being typed: the head is not redrawn under it (that would break accents and the focus). */
   private renaming: { id: string; stop(): void } | null = null
+  /** One click, one copy. */
+  private duplicating = false
 
   render(): void {
     if (!this.agentId) return
@@ -237,6 +239,7 @@ export abstract class PanelHead extends PanelSearch {
         'div',
         { class: 'ab-foot' },
         h('button', { class: 'btn btn-small', onclick: () => this.actions.goTo(a.id) }, icon('walk', 14), 'Ir até'),
+        office && a.role !== 'orchestrator' ? this.duplicateButton(a) : null,
         office
           ? h('button', { class: 'btn btn-small', title: 'Guarda nome, aparência, modelo, permissões e a primeira tarefa para contratar de novo', onclick: () => void saveAgentAsTemplate(this.root, this.state, a, this.actions.toast) }, icon('copy', 14), 'Salvar como modelo')
           : null,
@@ -255,6 +258,44 @@ export abstract class PanelHead extends PanelSearch {
       this.actions.toast(`Mudanças de ${saved.name} salvas.`, 'ok')
     } catch (err) {
       this.actions.toast(cleanError(err), 'err')
+    }
+  }
+
+  /** "Duplicar": the original goes on working. A bot's copy is a new bot, so there is nothing to choose. */
+  private duplicateButton(a: AgentSummary): HTMLElement {
+    const b = h(
+      'button',
+      {
+        class: 'btn btn-small',
+        title: a.bot ? 'Cria outro bot com a mesma função, os mesmos ajustes e a memória, sem a conversa' : 'Cria outro agente igual a este, que continua trabalhando',
+        onclick: () => {
+          if (a.bot) return void this.duplicate(a, false)
+          const r = b.getBoundingClientRect()
+          const items: MenuItem[] = [
+            { label: 'Com uma conversa nova', icon: 'plus', hint: 'Mesma pasta, modelo, permissões e tamanho da memória.', run: () => void this.duplicate(a, false) },
+            { label: 'Com a conversa até aqui', icon: 'copy', hint: 'Ele já sabe o que este sabe. Os dois mexem nos mesmos arquivos.', run: () => void this.duplicate(a, true) },
+          ]
+          showMenu(this.root, { x: r.left, y: r.bottom + 6 }, items, `Duplicar ${a.name}`, 'ab-picker')
+        },
+      },
+      icon('users', 14),
+      'Duplicar',
+    )
+    return b
+  }
+
+  private async duplicate(a: AgentSummary, conversation: boolean): Promise<void> {
+    if (this.duplicating) return
+    this.duplicating = true
+    try {
+      const copy = await window.office.duplicateAgent(a.id, conversation)
+      this.actions.toast(a.bot ? `${copy.name} chegou, sem conversa. As automações não vão junto.` : `${copy.name} chegou. ${a.name} continua como estava.`, 'ok')
+      await this.open(copy.id)
+      this.input.focus()
+    } catch (err) {
+      this.actions.toast(cleanError(err), 'err')
+    } finally {
+      this.duplicating = false
     }
   }
 

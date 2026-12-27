@@ -10,7 +10,7 @@ import { createWorktree } from '../git'
 import { endSubagent } from '../subagent-log'
 import { runShell, shellContext, shellLogText, shellStatus } from '../shell-mode'
 import { cliMode } from '../bots/guard'
-import { type Agent, type BotIdentity, type Prompt } from './types'
+import { type Agent, type BotIdentity, type Prompt, type ReturningAgent } from './types'
 import { AgentBase } from './base'
 
 /** Office agents: hire, summon, squads, messages, interrupt, fire. */
@@ -77,7 +77,7 @@ export abstract class AgentOffice extends AgentBase {
     defaults: AgentBrain & { permissionMode: OfficePermissionMode },
     worktree?: WorktreeInfo,
     helpers: { info: SubagentInfo; log: LogEntry[] }[] = [],
-    as?: BotIdentity,
+    as?: BotIdentity | ReturningAgent,
   ): AgentSummary {
     for (const a of this.agents.values()) if (a.summary.sessionId === sessionId) return a.summary
     // started = true: the next message resumes the saved conversation.
@@ -101,7 +101,7 @@ export abstract class AgentOffice extends AgentBase {
    * A new agent with no task yet, like typing `claude` in a folder: it waits for your first message.
    * `as`: a bot's agent (Chat dos bots), with the bot's name and look.
    */
-  async summon(cwd: string, defaults: AgentBrain & { permissionMode: OfficePermissionMode }, wantWorktree?: boolean, as?: BotIdentity): Promise<AgentSummary> {
+  async summon(cwd: string, defaults: AgentBrain & { permissionMode: OfficePermissionMode }, wantWorktree?: boolean, as?: BotIdentity | ReturningAgent): Promise<AgentSummary> {
     const sessionId = randomUUID()
     const name = as?.name ?? this.freeName(basename(cwd) || 'Agente')
     const { worktree, note } = await this.isolate(cwd, name, sessionId, wantWorktree)
@@ -109,6 +109,43 @@ export abstract class AgentOffice extends AgentBase {
     const agent = this.agents.get(summary.id)
     if (agent && note) this.addLog(agent, 'system', note)
     return summary
+  }
+
+  /**
+   * "Duplicar": a second agent with the same folder, model, permissions and memory size, waiting for its first
+   * message; the original is not touched, so it may be working. `session` is a copy of its conversation
+   * (sessions.copySession): that one works in the original's folder, where the copy was saved. Without it the
+   * conversation is new, in a worktree of its own when the original has one.
+   */
+  async duplicate(id: string, session?: string): Promise<AgentSummary> {
+    const from = this.agents.get(id)
+    if (!from || from.summary.source !== 'office') throw new Error('Esse agente não está mais no escritório.')
+    const s = from.summary
+    if (s.role === 'orchestrator') throw new Error('Um squad tem um orquestrador só. Duplique um agente comum.')
+    const defaults = {
+      model: s.model,
+      effort: s.effort,
+      accounts: s.accounts,
+      sessionTokens: s.sessionTokens,
+      // As in the resume center: "Sem pedir nada" is picked again on purpose.
+      permissionMode: s.permissionMode === 'bypassPermissions' ? ('default' as const) : s.permissionMode,
+    }
+    const name = this.copyName(s.name)
+    const sessionId = session ?? randomUUID()
+    const { worktree, note } = session ? { worktree: s.worktree, note: undefined } : await this.isolate(s.cwd, name, sessionId, !!s.worktree)
+    const copy = this.idleAgent(sessionId, s.cwd, session ? [...from.log] : [], !!session, 'Esperando a primeira instrução', defaults, worktree, name)
+    const agent = this.agents.get(copy.id)!
+    this.addLog(agent, 'system', session ? `Cópia de ${s.name}, com a conversa até aqui. Trabalha na mesma pasta que ele.` : `Cópia de ${s.name}, com uma conversa nova.`)
+    if (note) this.addLog(agent, 'system', note)
+    if (s.permissionMode !== defaults.permissionMode) this.addLog(agent, 'system', 'A cópia começa em "Pedir permissão": "Sem pedir nada" não é copiado.')
+    return copy
+  }
+
+  /** "Ada" → "Ada 2", "Ada 3"…, in the 40 letters a name may have. */
+  private copyName(name: string): string {
+    const used = new Set([...this.agents.values()].map((a) => a.summary.name))
+    const base = name.replace(/ \d+$/, '').slice(0, 36)
+    for (let i = 2; ; i++) if (!used.has(`${base} ${i}`)) return `${base} ${i}`
   }
 
   /**
@@ -334,9 +371,10 @@ export abstract class AgentOffice extends AgentBase {
     defaults: AgentBrain & { permissionMode: OfficePermissionMode },
     worktree?: WorktreeInfo,
     name?: string,
-    as?: BotIdentity,
+    as?: BotIdentity | ReturningAgent,
   ): AgentSummary {
-    const id = randomUUID()
+    const back = as && 'id' in as ? as : undefined
+    const id = back?.id ?? randomUUID()
     const summary: AgentSummary = {
       id,
       name: name ?? this.freeName(basename(cwd) || 'Agente'),
@@ -354,8 +392,9 @@ export abstract class AgentOffice extends AgentBase {
       costUsd: 0,
       createdAt: Date.now(),
       sessionId,
+      ...(back?.spentUsd ? { spentUsd: back.spentUsd } : {}),
       ...(worktree ? { worktree } : {}),
-      ...(as ? { bot: as.bot } : {}),
+      ...(as && 'bot' in as ? { bot: as.bot } : {}),
     }
     const agent: Agent = { summary, log, started }
     this.agents.set(id, agent)

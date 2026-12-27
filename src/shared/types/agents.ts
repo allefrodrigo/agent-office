@@ -289,6 +289,28 @@ export interface AgentTemplate {
   floor?: string
 }
 
+/** Someone who already worked in the office: an agent (dismissed or not) or a bot of the Chat. */
+export interface HistoryEntry {
+  kind: 'agent' | 'bot'
+  /** AgentSummary.id or Bot.id. */
+  id: string
+  name: string
+  look?: Look
+  cwd?: string
+  /** Last time it worked (ms). */
+  lastAt: number
+  spentUsd: number
+  /** The agent in the office now; missing = it left. */
+  officeId?: string
+}
+
+/** Someone called back from the history. */
+export interface CalledBack {
+  agent: AgentSummary
+  /** False when the old conversation is gone from the disk: it came back with a new one. */
+  conversation: boolean
+}
+
 /** A Claude Code session saved on this machine, for the resume center. */
 export interface SessionEntry {
   sessionId: string

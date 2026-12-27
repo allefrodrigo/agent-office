@@ -137,7 +137,11 @@ O bot roda sozinho no horário ou num evento do escritório e escreve o resultad
 
 No escritório, o agente de um bot tem a etiqueta "bot" no nome. Clique nela e o fio dele abre.
 
-### 9. A máquina e o GitHub à vista
+### 9. Mais um igual, e quem já passou por aqui
+
+**Duplicar**, no cartão do agente, cria outro igual sem parar o original, com uma conversa nova ou com tudo o que ele já sabe. No relógio da barra, a aba **Agentes e bots** lista quem já trabalhou no escritório, e **Chamar** traz de volta. Veja [como fazer](docs/guias/agentes-maquina-e-github.md#duplicar-um-agente).
+
+### 10. A máquina e o GitHub à vista
 
 <table>
 <tr>

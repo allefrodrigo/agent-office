@@ -127,6 +127,40 @@ describe('editar agente', () => {
     })
   })
 
+  it('duplicar deixa o original trabalhando e copia os ajustes', async () => {
+    const { m, id, q } = await hired()
+    await m.edit(id, { permissionMode: 'acceptEdits', model: 'sonnet', sessionTokens: 200_000 })
+    const fresh = await m.duplicate(id)
+    expect(fresh).toMatchObject({ name: 'Ada 2', status: 'idle', permissionMode: 'acceptEdits', model: 'sonnet', sessionTokens: 200_000, cwd: tmpdir() })
+    expect(fresh.sessionId).not.toBe(m.agent(id)!.sessionId)
+    expect(m.isBusy(id)).toBe(true)
+    expect(q.closed).toBe(false)
+    // Com a conversa: a primeira mensagem retoma a cópia, não a sessão do original.
+    const session = '11111111-2222-4333-8444-555555555555'
+    const same = await m.duplicate(id, session)
+    expect(same.name).toBe('Ada 3')
+    expect(m.getLog(same.id).map((e) => e.text)).toContain('faça x')
+    m.sendMessage(same.id, 'faça y')
+    m.sendMessage(fresh.id, 'faça z')
+    await flush()
+    expect(queries[1].options.resume).toBe(session)
+    expect(queries[2].options).toMatchObject({ sessionId: fresh.sessionId })
+    expect(queries[2].options.resume).toBeUndefined()
+  })
+
+  it('"Sem pedir nada" não é copiado', async () => {
+    const m = new AgentManager(new Store())
+    const a = await m.summon(tmpdir(), { permissionMode: 'bypassPermissions' }, false)
+    expect((await m.duplicate(a.id)).permissionMode).toBe('default')
+  })
+
+  it('quem volta do histórico mantém o id, o nome e o gasto', async () => {
+    const m = new AgentManager(new Store())
+    const a = m.recall('11111111-2222-4333-8444-555555555555', tmpdir(), [], { permissionMode: 'default' }, undefined, [], { id: 'velho', name: 'Ada', spentUsd: 3 })
+    expect(a).toMatchObject({ id: 'velho', name: 'Ada', spentUsd: 3, look: expect.any(Object) })
+    expect(a).not.toHaveProperty('bot')
+  })
+
   it('dormir fecha só quem está parado, e a mensagem seguinte retoma a conversa', async () => {
     const { m, id, q } = await hired()
     expect(m.sleepable()).toEqual([])
