@@ -70,6 +70,8 @@ export interface Bot {
   cwd?: string
   model?: string
   effort?: EffortLevel
+  /** Size of the session in tokens (SESSION_TOKENS); missing = Claude Code's default. */
+  sessionTokens?: number
   /** Accounts picked by hand; missing = the floor's. */
   accounts?: string[]
   permissionMode: BotPermissionMode
@@ -117,6 +119,8 @@ export interface BotDraft {
   cwd?: string
   model?: string
   effort?: EffortLevel
+  /** Size of the session in tokens (SESSION_TOKENS); missing = Claude Code's default. */
+  sessionTokens?: number
   accounts?: string[]
   permissionMode?: BotPermissionMode
   askBefore?: SensitiveKind[]

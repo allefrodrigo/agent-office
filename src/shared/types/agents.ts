@@ -20,12 +20,30 @@ export type OfficePermissionMode = 'default' | 'acceptEdits' | 'auto' | 'plan' |
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export const EFFORT_LEVELS: readonly EffortLevel[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
+/**
+ * "Tamanho da sessão": how many tokens the conversation may reach before Claude Code compacts it
+ * (its autoCompactWindow setting, which takes this range). Unset = Claude Code's own choice.
+ */
+export const SESSION_TOKENS = { min: 100_000, max: 1_000_000 }
+
 /** Model and effort picked when an agent is hired or summoned; '' or missing = defaults. */
 export interface AgentBrain {
   model?: string
   effort?: EffortLevel
   /** Accounts picked by hand (Account.id; two or more take turns). Missing = the project's accounts. */
   accounts?: string[]
+  /** Size of the session in tokens (SESSION_TOKENS). */
+  sessionTokens?: number
+}
+
+/** What "Editar agente" changes on an agent already in the office; missing fields stay as they are. */
+export interface AgentEdit {
+  name?: string
+  /** '' = Claude Code's default. */
+  model?: string
+  permissionMode?: OfficePermissionMode
+  /** 0 = Claude Code's default. */
+  sessionTokens?: number
 }
 
 export interface Look {
@@ -49,6 +67,8 @@ export interface AgentSummary {
   /** Accounts picked by hand when it was hired; missing = its project's accounts. */
   accounts?: string[]
   permissionMode: OfficePermissionMode
+  /** Size of the session in tokens (SESSION_TOKENS); missing = Claude Code's default. */
+  sessionTokens?: number
   status: AgentStatus
   /** Short present-tense description of what the agent is doing ("Editando app.ts"). */
   activity: string
@@ -267,6 +287,28 @@ export interface AgentTemplate {
   instruction: string
   /** ProjectFloor.id it belongs to; missing = every floor. */
   floor?: string
+}
+
+/** Someone who already worked in the office: an agent (dismissed or not) or a bot of the Chat. */
+export interface HistoryEntry {
+  kind: 'agent' | 'bot'
+  /** AgentSummary.id or Bot.id. */
+  id: string
+  name: string
+  look?: Look
+  cwd?: string
+  /** Last time it worked (ms). */
+  lastAt: number
+  spentUsd: number
+  /** The agent in the office now; missing = it left. */
+  officeId?: string
+}
+
+/** Someone called back from the history. */
+export interface CalledBack {
+  agent: AgentSummary
+  /** False when the old conversation is gone from the disk: it came back with a new one. */
+  conversation: boolean
 }
 
 /** A Claude Code session saved on this machine, for the resume center. */

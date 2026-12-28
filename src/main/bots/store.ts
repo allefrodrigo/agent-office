@@ -16,6 +16,7 @@ import { lookFromSeed } from '@shared/describe'
 import { cleanMemory } from '@shared/bots'
 import { backupCopies, shapeOf } from '../backups'
 import { loadJson, reportLoad, writeFileAtomic, writeJsonAtomic } from '../fs-safe'
+import { sessionTokensSchema } from '../validate'
 import { ThreadFile } from './thread'
 
 interface Data {
@@ -81,6 +82,7 @@ export function loadBot(raw: unknown): Bot | null {
     ...(isStr(r.cwd, 4096) && r.cwd ? { cwd: r.cwd } : {}),
     ...(isStr(r.model, 200) && r.model ? { model: r.model } : {}),
     ...(EFFORTS.has(r.effort as string) ? { effort: r.effort as Bot['effort'] } : {}),
+    ...(sessionTokensSchema.safeParse(r.sessionTokens).success ? { sessionTokens: r.sessionTokens as number } : {}),
     ...(Array.isArray(r.accounts) ? { accounts: r.accounts.filter((a): a is string => isStr(a, 200)) } : {}),
     // "Sem pedir nada" never loads, whoever wrote the file.
     permissionMode: MODES.has(r.permissionMode as string) ? (r.permissionMode as Bot['permissionMode']) : 'default',

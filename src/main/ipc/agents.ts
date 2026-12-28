@@ -4,12 +4,14 @@ import { isDir } from '../squads'
 import { cleanLook } from '../templates'
 import { repoRoot } from '../git'
 import { bangCommand } from '../shell-mode'
-import { worktreeFlagSchema, attachmentsSchema, cleanBrain, cleanHire, messageSchema, parse, pathSchema, permissionDecisionSchema, permissionModeSchema, subagentLogArgsSchema } from '../validate'
+import { botsApi } from '../bots/api'
+import { copySession } from '../sessions'
+import { worktreeFlagSchema, attachmentsSchema, cleanAgentEdit, cleanBrain, cleanHire, messageSchema, parse, pathSchema, permissionDecisionSchema, permissionModeSchema, subagentLogArgsSchema } from '../validate'
 import { id, type IpcContext } from './context'
 
 /** Agents: hire, summon, talk to them, answer permissions and ack results. */
 export function registerAgentsIpc(ctx: IpcContext): void {
-  const { store, manager, bridge, updateBadge, defaultBrain } = ctx
+  const { store, manager, board, bots, botStore, broadcast, bridge, updateBadge, defaultBrain } = ctx
   ipcMain.handle('office:getLog', (_e, raw: unknown) => manager.getLog(id(raw)))
   ipcMain.handle('office:getSubagentLog', (_e, ...args: unknown[]) => {
     const [agentId, subId] = parse(subagentLogArgsSchema, args, 'ID inválido.')
@@ -39,6 +41,24 @@ export function registerAgentsIpc(ctx: IpcContext): void {
   })
   ipcMain.handle('office:interrupt', (_e, raw: unknown) => manager.interrupt(id(raw)))
   ipcMain.handle('office:compact', (_e, raw: unknown) => manager.compact(id(raw)))
+  ipcMain.handle('office:duplicateAgent', async (_e, raw: unknown, conversation: unknown) => {
+    const a = manager.agent(id(raw))
+    if (!a) throw new Error('Esse agente não está mais no escritório.')
+    // A bot is its job: the copy is a new bot of the Chat (role, settings and memory), already at a desk.
+    if (a.bot) {
+      const api = botsApi({ store: botStore, runner: bots, settings: () => store.settings, broadcast })
+      return bots.ensureAgent(api.duplicateBot(a.bot).id)
+    }
+    return manager.duplicate(a.id, conversation === true && a.sessionId ? await copySession(a.sessionId, `${a.name} (cópia)`) : undefined)
+  })
+  ipcMain.handle('office:editAgent', async (_e, raw: unknown, patch: unknown) => {
+    const change = cleanAgentEdit(patch)
+    const a = await manager.edit(id(raw), change)
+    // The bot's record too, so its next runs keep the change.
+    if (a.bot && botStore.bot(a.bot)) bots.configure(a.bot, change)
+    board.agentRenamed(a.id, a.name)
+    return a
+  })
   ipcMain.handle('office:clearContext', (_e, raw: unknown) => manager.clearContext(id(raw)))
   ipcMain.handle('office:closeTerminal', (_e, raw: unknown) => bridge.closeSession(id(raw)))
 

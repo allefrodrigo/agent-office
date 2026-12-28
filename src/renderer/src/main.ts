@@ -39,6 +39,9 @@ import { OPEN_AGENT_EVENT } from './ui/meetings/office'
 import { meetingLive, onMeetingLive, setMeetingLive } from './meetings/live'
 import { doNotDisturb, waitingSummary } from '@shared/meeting-map'
 import { CHAT_DEFAULTS, CRM_APP_DEFAULTS } from '@shared/types'
+import { openGithub } from './ui/github'
+import { openFree } from './ui/free'
+import { launchBar } from './ui/launch'
 import { chatShowsAgent, chatStore, mountChat, openChat } from './ui/chat'
 import { closeCrm, crmChatStore, crmScreenOpen, crmStore, mountCrm, openCrm } from './ui/crm'
 import { botOf, onBotsIndex } from './ui/chat/bots-index'
@@ -210,7 +213,9 @@ async function boot(): Promise<void> {
   const crmBadge = h('span', { class: 'crm-launch-badge', hidden: true, 'aria-hidden': 'true' })
   const crmLaunch = h('button', { class: 'studio-launch crm-launch', 'data-tour': 'crm', 'aria-label': 'Sala de CRM', hidden: !crmOn() }, icon('users', 16), 'CRM', crmBadge, h('small', {}, 'V'))
   crmLaunch.addEventListener('click', () => openCrm())
-  ui.append(h('div', { class: 'floor-launch' }, studioLaunch, meetingLaunch, chatLaunch, crmLaunch))
+  const launch = launchBar(studioLaunch, meetingLaunch, chatLaunch, crmLaunch)
+  ui.append(launch.el)
+  const syncAlert = () => launch.alert(!chatBadge.hidden || (!crmLaunch.hidden && !crmBadge.hidden))
   // The Sala de reunião screen opens on openMeetingRoom (map label, M, this button) and follows the recording.
   mountMeetingRoom(ui, state, { toast })
   // The Chat screen opens on openChat (C, this button, bot:open); its store loads now for the badge.
@@ -219,6 +224,7 @@ async function boot(): Promise<void> {
     const n = chatStore.totalUnread()
     chatBadge.hidden = n === 0
     chatBadge.textContent = badgeText(n)
+    syncAlert()
     chatLaunch.setAttribute('aria-label', n ? `Chat dos bots, ${n} ${n === 1 ? 'mensagem não lida' : 'mensagens não lidas'}` : 'Chat dos bots')
   })
   // The CRM screen opens on openCrm (V, this button); the linked ticket opens on the board, under it.
@@ -227,6 +233,7 @@ async function boot(): Promise<void> {
     const n = crmOn() ? crmStore.waiting() + crmChatStore.waiting() : 0
     crmBadge.hidden = n === 0
     crmBadge.textContent = badgeText(n)
+    syncAlert()
     crmLaunch.setAttribute('aria-label', n ? `Sala de CRM, ${n} ${n === 1 ? 'item esperando você' : 'itens esperando você'}` : 'Sala de CRM')
   }
   crmStore.on(crmBadgeSync)
@@ -317,6 +324,8 @@ async function boot(): Promise<void> {
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),
+    free: (what) => openFree(ui, state, toast, what),
+    github: () => github(),
     backstage: (tab) =>
       openBackstage(ui, state, {
         tab,
@@ -401,6 +410,8 @@ async function boot(): Promise<void> {
     game.focusAgent(id)
   })
 
+  const github = () => openGithub(ui, { toast, project: game.currentProject })
+
   // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox.
   window.addEventListener('keydown', (e) => {
     const a = document.activeElement
@@ -414,6 +425,7 @@ async function boot(): Promise<void> {
     if (e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) openChat()
     if (e.key.toLowerCase() === 'v' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop') && crmOn()) openCrm()
     if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) void window.office.petEnter()
+    if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) github()
     if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) hud.toggleInbox()
     if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
       e.preventDefault()

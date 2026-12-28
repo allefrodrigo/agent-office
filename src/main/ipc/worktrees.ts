@@ -33,10 +33,12 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
   const fireChoices = new Map<string, { remove: boolean; dirty: number; ignored: number; fingerprint: string }>()
   const agentId = (raw: unknown) => parse(uuidSchema, raw, 'Esse agente não está mais no escritório.')
   const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`
+  const sharesWorktree = (agentId: string, root: string) => manager.list().some((x) => x.id !== agentId && x.worktree?.root === root)
   ipcMain.handle('office:prepareFire', async (_e, raw: unknown) => {
     const a = manager.agent(agentId(raw))
     const wt = a?.worktree
-    if (!a || !wt) return 'plain'
+    // A copy made with "Duplicar" works in the same folder: it stays while someone uses it.
+    if (!a || !wt || sharesWorktree(a.id, wt.root)) return 'plain'
     const st = await worktreeState(wt).catch(() => null)
     if (!st?.exists) {
       fireChoices.set(a.id, { remove: false, dirty: 0, ignored: 0, fingerprint: '' })
@@ -88,7 +90,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     fireChoices.delete(aid)
     manager.fire(aid)
     if (!wt) return
-    if (!choice?.remove) return `A cópia isolada ficou em ${wt.root} (branch ${wt.branch}).`
+    if (!choice?.remove || sharesWorktree(aid, wt.root)) return `A cópia isolada ficou em ${wt.root} (branch ${wt.branch}).`
     // Forced only when the player confirmed losing exactly these files; any change since keeps the copy.
     const now = await worktreeState(wt).catch(() => null)
     const force = pendingLoss(choice) > 0 && !!now && now.fingerprint === choice.fingerprint

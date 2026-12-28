@@ -27,7 +27,7 @@ import {
   type ToolsView,
 } from '@shared/types'
 import { h, icon } from '../dom'
-import { brainFields, meterField } from '../modals/brain'
+import { brainFields, meterField, sessionSize } from '../modals/brain'
 import type { AutomationTarget } from './automations/form'
 import { botAvatar } from './avatar'
 import { colorField, floorField, permissionsField } from './fields'
@@ -239,7 +239,14 @@ export class ProfilePanel {
     const ctx = this.ctx
     this.builtAt = bot.updatedAt
     this.memDirty = false
-    const name = h('div', { class: 'ch-profile-name' }, bot.name)
+    const name = h('input', {
+      class: 'input ch-input-line ch-profile-name',
+      value: bot.name,
+      maxlength: BOT_LIMITS.name,
+      placeholder: 'Nome do bot',
+      'aria-label': 'Nome do bot',
+    }) as HTMLInputElement
+    name.addEventListener('input', this.touch)
     const tagline = h('input', {
       class: 'input ch-input-line',
       value: bot.tagline,
@@ -260,6 +267,9 @@ export class ProfilePanel {
     brain.model.addEventListener('change', this.touch)
     brain.meter.addEventListener('click', this.touch)
     brain.meter.addEventListener('keyup', this.touch)
+    const session = sessionSize(bot.sessionTokens)
+    session.select.classList.add('ch-select')
+    session.select.addEventListener('change', this.touch)
     const where = floorField(ctx, { floor: bot.floor, cwd: bot.cwd }, this.touch)
     const worktree = h('input', { type: 'checkbox', checked: bot.worktree }) as HTMLInputElement
     worktree.addEventListener('change', this.touch)
@@ -283,11 +293,14 @@ export class ProfilePanel {
       const cap = Number(budget.value.replace(',', '.'))
       return {
         ...draftFromBot(chatStore.bot(bot.id) ?? bot),
+        // Untouched here: a rename in the header meanwhile stays.
+        ...(name.value.trim() !== bot.name ? { name: name.value.trim() } : {}),
         tagline: tagline.value.trim(),
         role: role.value,
         color: color.value(),
         model: b.model,
         effort: b.effort,
+        sessionTokens: session.value(),
         floor: w.floor,
         cwd: w.cwd,
         worktree: worktree.checked,
@@ -380,6 +393,13 @@ export class ProfilePanel {
           h('span', { class: 'ch-field-hint' }, brain.hint),
         ),
         meterField('Esforço', brain.meter),
+        h(
+          'label',
+          { class: 'ch-field' },
+          h('span', { class: 'ch-field-label' }, 'Tamanho da sessão'),
+          session.select,
+          h('span', { class: 'ch-field-hint' }, session.hint),
+        ),
       ),
       section(
         'Onde trabalha',

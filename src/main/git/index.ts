@@ -6,7 +6,7 @@
  */
 
 export { runGit } from './run'
-export { branchOf, githubBranchUrl, guessFrom, parseTrack } from './branch'
+export { branchOf, githubBranchUrl, githubSlug, guessFrom, parseTrack } from './branch'
 export { displayPath, insideRoot, repoRoot } from './repo'
 export {
   createWorktree,

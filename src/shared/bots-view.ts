@@ -665,6 +665,7 @@ export function draftFromBot(bot: Bot): BotDraft {
     cwd: bot.cwd,
     model: bot.model,
     effort: bot.effort,
+    sessionTokens: bot.sessionTokens,
     accounts: bot.accounts,
     permissionMode: bot.permissionMode,
     askBefore: [...bot.askBefore],

@@ -1,3 +1,4 @@
+import { closeMenu } from '../chat/menu'
 import { h } from '../dom'
 import { FEED_MAX } from './helpers'
 import { PanelComposer } from './composer'
@@ -43,6 +44,7 @@ export class AgentPanel extends PanelComposer {
     this.agentId = null
     this.helper = null
     this.memMenuOpen = false
+    closeMenu()
     this.closeSearch()
     this.log = []
     this.from = 0

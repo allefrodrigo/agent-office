@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process'
 import { createReadStream, existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
-import { getSessionInfo, getSessionMessages, getSubagentMessages, listSessions, listSubagents, type SessionMessage } from '@anthropic-ai/claude-agent-sdk'
+import { forkSession, getSessionInfo, getSessionMessages, getSubagentMessages, listSessions, listSubagents, type SessionMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { LogEntry, OpenTerminalResult, SessionEntry, SubagentInfo } from '@shared/types'
 import { toolDetail } from '@shared/describe'
 import { agentCallsFromTranscript, SUB_DONE_KEEP, subagentStep } from './subagent-log'
@@ -46,6 +46,15 @@ export async function sessionEntry(sessionId: string): Promise<SessionEntry | nu
     firstPrompt: s.firstPrompt,
     cwd: s.cwd || (await cwdFromTranscript(sessionId)) || undefined,
     lastModified: s.lastModified,
+  }
+}
+
+/** A copy of a conversation as it is on disk now, even while it runs. Local: no tokens. Returns the new session's id. */
+export async function copySession(sessionId: string, title: string): Promise<string> {
+  try {
+    return (await forkSession(sessionId, { title })).sessionId
+  } catch (err) {
+    throw new Error('Não consegui copiar a conversa: ela ainda não começou ou não está mais no disco. Duplique com uma conversa nova.', { cause: err })
   }
 }
 

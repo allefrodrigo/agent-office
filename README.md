@@ -81,6 +81,8 @@ Mande novas instruções pelo campo de baixo. A sessão continua de onde parou, 
 
 O painel também mostra quanto da janela de contexto a conversa ocupa (como o `/context`), com **Compactar** e **Limpar** a um clique.
 
+No próprio cartão do agente, clique no nome para renomear e nas etiquetas para trocar modelo, permissões e tamanho da sessão, sem perder a conversa. Vale também para os bots do Chat. Veja [como mudar um agente](docs/guias/agentes-maquina-e-github.md#mudar-um-agente-que-já-existe).
+
 </td>
 <td width="55%"><img src="docs/img/painel.jpg" alt="Painel do agente Linus com log ao vivo e três ajudantes"></td>
 </tr>
@@ -134,6 +136,29 @@ O bot roda sozinho no horário ou num evento do escritório e escreve o resultad
 **Automações** mostra a semana de todos os bots num calendário, e uma frase vira agenda: "toda sexta às 17h, resuma a semana". Nos **canais**, como no Slack, você escreve e o bot certo responde; um bot pode pedir ajuda a outro. Os squads do Opensquad viram canais em breve.
 
 No escritório, o agente de um bot tem a etiqueta "bot" no nome. Clique nela e o fio dele abre.
+
+### 9. Mais um igual, e quem já passou por aqui
+
+**Duplicar**, no cartão do agente, cria outro igual sem parar o original, com uma conversa nova ou com tudo o que ele já sabe. No relógio da barra, a aba **Agentes e bots** lista quem já trabalhou no escritório, e **Chamar** traz de volta. Veja [como fazer](docs/guias/agentes-maquina-e-github.md#duplicar-um-agente).
+
+### 10. A máquina e o GitHub à vista
+
+<table>
+<tr>
+<td width="45%"><img src="docs/img/liberar-ram.jpg" alt="Janela Liberar RAM com agentes parados, processos sem dono e apps, cada um com a sua barra"></td>
+<td>
+
+**Liberar RAM e Liberar CPU** ficam no painel de uso do computador. Ponha agentes parados para dormir (a conversa volta na próxima mensagem), pare processos esquecidos, ligue o modo Economia ou feche apps pesados.
+
+**GitHub** (tecla `H`) mostra as issues e os PRs abertos dos seus projetos, com revisão e checks, pelo seu `gh`.
+
+<img src="docs/img/github.jpg" alt="Janela do GitHub com quatro PRs abertos e as etiquetas de revisão e checks">
+
+Passo a passo, limites por sistema e problemas comuns: [guia de agentes, máquina e GitHub](docs/guias/agentes-maquina-e-github.md).
+
+</td>
+</tr>
+</table>
 
 ### E mais
 

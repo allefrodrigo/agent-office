@@ -96,6 +96,10 @@ Sessões marcadas como "usada agora" ou "aberta no terminal" provavelmente estã
 
 Clique no agente (ou no nome dele na lista à direita) para ver o log ao vivo e mandar novas instruções.
 
+### Mudar um agente, liberar RAM ou CPU e ver o GitHub
+
+O passo a passo, com imagens, está no [guia de agentes, máquina e GitHub](docs/guias/agentes-maquina-e-github.md).
+
 ### Ver as sessões do terminal no escritório
 
 1. Abra **Configurações** (engrenagem) e clique em **Conectar**.

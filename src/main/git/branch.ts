@@ -17,15 +17,21 @@ export function parseTrack(track: string): Pick<GitBranch, 'ahead' | 'behind' | 
   return { ...(ahead ? { ahead } : {}), ...(behind ? { behind } : {}) }
 }
 
+/** "owner/repo" of a github.com remote URL (https, ssh or scp-like); a token in the URL never leaves. */
+export function githubSlug(remoteUrl: string): string | undefined {
+  const m = /^(?:https?:\/\/(?:[^@/\s]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(remoteUrl.trim())
+  return !m || /^\.+$/.test(m[1]) || /^\.+$/.test(m[2]) ? undefined : `${m[1]}/${m[2]}`
+}
+
 /**
  * The branch's page on GitHub for a remote URL (https, ssh or scp-like), or undefined when
  * the remote is not github.com. Only owner and repo are taken from the URL, so a token in
  * it never leaves.
  */
 export function githubBranchUrl(remoteUrl: string, branch: string): string | undefined {
-  const m = /^(?:https?:\/\/(?:[^@/\s]+@)?github\.com\/|(?:ssh:\/\/)?git@github\.com[:/])([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(remoteUrl.trim())
-  if (!m || !branch || /^\.+$/.test(m[1]) || /^\.+$/.test(m[2])) return undefined
-  return `https://github.com/${m[1]}/${m[2]}/tree/${branch.split('/').map(encodeURIComponent).join('/')}`
+  const slug = githubSlug(remoteUrl)
+  if (!slug || !branch) return undefined
+  return `https://github.com/${slug}/tree/${branch.split('/').map(encodeURIComponent).join('/')}`
 }
 
 /** Remote URLs barely change: read once a minute per folder. */

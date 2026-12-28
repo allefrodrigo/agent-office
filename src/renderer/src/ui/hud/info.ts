@@ -36,7 +36,7 @@ function procText(cpu: number | null, mem: number): string {
 }
 
 /** An HP-style gauge for the status window: label, bar, percent and an optional note. */
-function gauge(label: string, percent: number, note = '', title = ''): HTMLElement {
+export function gauge(label: string, percent: number, note = '', title = ''): HTMLElement {
   return h(
     'div',
     { class: `info-gauge ctx-${contextLevel(percent)}`, title },
@@ -71,7 +71,7 @@ export class InfoCard {
 
   constructor(
     private state: State,
-    private actions: { accounts(): void; backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void },
+    private actions: { accounts(): void; backstage(tab?: 'bg' | 'mcp' | 'skills' | 'wt'): void; free(what: 'ram' | 'cpu'): void },
     private toast: Toast,
   ) {}
 
@@ -152,6 +152,12 @@ export class InfoCard {
             h('b', {}, procText(st.app.cpu, st.app.mem)),
             h('span', { title: text.agentsTitle }, `agentes (${st.claude.count})`),
             h('b', {}, procText(st.claude.cpu, st.claude.mem)),
+          ),
+          h(
+            'div',
+            { class: 'info-free' },
+            h('button', { class: 'info-more', title: 'Agentes parados, processos sem dono e apps que ocupam memória', onclick: () => this.actions.free('ram') }, h('span', {}, 'Liberar RAM'), icon('chevron', 12)),
+            h('button', { class: 'info-more', title: 'Modo Economia, agentes, processos e apps que mais usam a CPU', onclick: () => this.actions.free('cpu') }, h('span', {}, 'Liberar CPU'), icon('chevron', 12)),
           ),
         ]
       : []

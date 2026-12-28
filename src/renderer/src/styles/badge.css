@@ -369,3 +369,73 @@ button.ab-stamp:hover {
   color: var(--dim);
   font-size: 11px;
 }
+
+/* editing on the badge: the name and the stamps that open a menu */
+.ab-name-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  cursor: text;
+}
+
+.ab-name-edit span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ab-name-edit svg {
+  flex: none;
+  color: var(--dim);
+}
+
+.ab-name-edit:hover svg {
+  color: var(--text);
+}
+
+.ab-name-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #11121c;
+  color: var(--text);
+  text-transform: none;
+}
+
+.ab-pick {
+  border-style: solid;
+}
+
+.ab-caret {
+  color: var(--dim);
+}
+
+/* the Chat's menu, over the office: its colors live in .chat-screen */
+.ab-picker {
+  --ch-menu: #22233a;
+  --ch-line-strong: var(--line-strong);
+  --ch-text: var(--text);
+  --ch-raise-2: rgba(255, 255, 255, 0.07);
+  --ch-red-text: #ff9e9e;
+  --ch-dim: var(--muted);
+  max-width: 340px;
+}
+
+.ab-picker .ch-menu-item {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  font-size: 13px;
+}
+
+.ab-picker .ch-menu-hint {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: 25px;
+}

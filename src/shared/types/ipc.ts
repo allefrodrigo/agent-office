@@ -2,7 +2,8 @@
 
 import type { AccountStatus, PlanUsage } from './accounts'
 import type { BgProcess, ToolsView } from './backstage'
-import type { AgentBrain, AgentSummary, AgentTemplate, HireRequest, OfficePermissionMode, ResultChanges, SessionEntry, WorktreeFloor } from './agents'
+import type { GithubRepo, GithubView, MachineView } from './machine'
+import type { AgentBrain, AgentEdit, AgentSummary, AgentTemplate, CalledBack, HireRequest, HistoryEntry, OfficePermissionMode, ResultChanges, SessionEntry, WorktreeFloor } from './agents'
 import type { AgentResult, AttachmentInput, LogEntry, PermissionDecision, PermissionRequest } from './conversation'
 import type { Ledger, LedgerQuery, LedgerToday } from './ledger'
 import type { AppInfo, BridgeStatus, CaffeineMode, QuitWait, Settings, UpdateInstallResult, UpdateStatus } from './settings'
@@ -255,6 +256,17 @@ export interface OfficeAPI {
   interrupt(agentId: string): Promise<void>
   /** Summarizes the conversation so far (/compact) to free up context. */
   compact(agentId: string): Promise<void>
+  /**
+   * A second agent like this one (folder, model, permissions, memory size), ready for its first message; the
+   * original goes on working. `conversation` copies the conversation so far. A bot's copy is a new bot of the Chat.
+   */
+  duplicateAgent(agentId: string, conversation: boolean): Promise<AgentSummary>
+  /** Everyone who already worked here, newest first. */
+  agentHistory(): Promise<HistoryEntry[]>
+  /** Brings someone of the history back to the office. */
+  callBack(kind: HistoryEntry['kind'], id: string): Promise<CalledBack>
+  /** Renames an office agent or changes its model, permissions or session size; the conversation goes on. */
+  editAgent(agentId: string, patch: AgentEdit): Promise<AgentSummary>
   /** Starts a fresh conversation with the same agent. */
   clearContext(agentId: string): Promise<void>
   /** Reads the plan limits again now. */
@@ -409,6 +421,16 @@ export interface OfficeAPI {
   selfUpdate(): Promise<AgentSummary>
   /** Stops a background process (a BgProcess id); an office agent's task stops through its CLI. */
   stopProcess(id: string): Promise<void>
+  /** "Liberar RAM" and "Liberar CPU": agents idle and at work, and the open apps that weigh most. */
+  machineView(): Promise<MachineView>
+  /** Closes an idle agent's Claude Code; the next message resumes the conversation. False = it was busy or already asleep. */
+  sleepAgent(agentId: string): Promise<boolean>
+  /** Asks an open app (OpenApp.path) to quit, like ⌘Q. */
+  quitOpenApp(path: string): Promise<void>
+  /** GitHub repositories of the floors and of the agents' folders. */
+  githubRepos(): Promise<GithubRepo[]>
+  /** Open issues and PRs, kept for a minute unless `fresh`. */
+  githubView(slug: string, fresh?: boolean): Promise<GithubView>
   /** The end of what a background task printed (office agents only). */
   processOutput(id: string): Promise<string>
   /** MCP servers, skills and plugins, with the last 7 days of use. */

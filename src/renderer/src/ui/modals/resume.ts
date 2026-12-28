@@ -1,19 +1,28 @@
 import { resumeCommand } from '@shared/commands'
+import { lookFromSeed } from '@shared/describe'
 import { groupSessionsByProject } from '@shared/sessions'
-import type { SessionEntry } from '@shared/types'
+import type { HistoryEntry, SessionEntry } from '@shared/types'
 import type { State } from '../../state'
-import { h, icon, timeAgo } from '../dom'
+import { formatCost, h, icon, timeAgo } from '../dom'
 import { osText, terminalError, terminalToast } from '../os-text'
+import { portrait } from '../portrait'
 import { cleanError, confirmDialog, modal } from './common'
 
-// Resume center: recent Claude Code sessions.
+// Resume center: recent Claude Code sessions, and the agents and bots that already worked here.
 
 const RECENT_MS = 2 * 60 * 1000
 const GROUP_KEY = 'resume-group-by'
 /** Projects open on arrival; the rest start folded so the list reads as an index. */
 const OPEN_PROJECTS = 3
 
-type GroupBy = 'project' | 'day'
+/** Rows of "Agentes e bots" on screen; the search looks at all of them. */
+const PEOPLE_SHOWN = 100
+
+type GroupBy = 'project' | 'day' | 'people'
+const HINT: Record<'sessions' | 'people', string> = {
+  sessions: 'Sessões recentes do Claude Code nesta máquina, do terminal ou do escritório. "Chamar" traz a sessão de volta como agente, com o histórico.',
+  people: 'Todos os agentes e bots que já trabalharam aqui, mesmo os dispensados. "Chamar" traz de volta ao escritório, com a última conversa se ela ainda existir.',
+}
 
 /** Resume center: recent Claude Code sessions, with a way to call each one back. */
 export function openResume(
@@ -22,7 +31,11 @@ export function openResume(
   actions: { openAgent(id: string): void; toast(t: string, k?: 'info' | 'ok' | 'err'): void },
 ): void {
   let sessions: SessionEntry[] = []
-  let groupBy: GroupBy = localStorage.getItem(GROUP_KEY) === 'day' ? 'day' : 'project'
+  let people: HistoryEntry[] | null = null
+  let peopleError = ''
+  let loaded = false
+  const saved = localStorage.getItem(GROUP_KEY)
+  let groupBy: GroupBy = saved === 'day' || saved === 'people' ? saved : 'project'
   // Folded state per project, set once the user clicks a header; until then OPEN_PROJECTS rules.
   const folded = new Map<string, boolean>()
   const search = h('input', { class: 'input resume-search', placeholder: 'Buscar por título, pedido ou pasta…' })
@@ -127,8 +140,66 @@ export function openResume(
     )
   }
 
+  const personRow = (p: HistoryEntry): HTMLElement => {
+    const see = (id: string) => {
+      close()
+      actions.openAgent(id)
+    }
+    const call = h('button', { class: 'btn btn-small btn-primary', 'aria-label': `Chamar ${p.name}` }, icon('walk', 14), 'Chamar')
+    call.addEventListener('click', async () => {
+      call.disabled = true
+      try {
+        const r = await window.office.callBack(p.kind, p.id)
+        actions.toast(`${r.agent.name} voltou${r.conversation ? ' com a última conversa' : ', com uma conversa nova'}. Diga o que fazer.`, 'ok')
+        see(r.agent.id)
+      } catch (err) {
+        actions.toast(cleanError(err), 'err')
+        call.disabled = false
+      }
+    })
+    return h(
+      'div',
+      { class: 'resume-row' },
+      portrait(p.look ?? lookFromSeed(p.id), 34),
+      h(
+        'div',
+        { class: 'resume-main' },
+        h(
+          'div',
+          { class: 'resume-title' },
+          h('span', { class: 'resume-title-text' }, p.name),
+          p.kind === 'bot' ? h('span', { class: 'chip chip-term' }, 'bot') : null,
+          p.officeId ? h('span', { class: 'chip chip-done' }, 'no escritório') : null,
+        ),
+        h(
+          'div',
+          { class: 'resume-meta' },
+          icon('folder', 12),
+          h('span', { title: p.cwd ?? '' }, p.cwd?.split(/[\\/]/).filter(Boolean).pop() ?? 'pasta desconhecida'),
+          h('span', {}, '·'),
+          h('span', {}, timeAgo(p.lastAt)),
+          p.spentUsd ? h('span', {}, `· ${formatCost(p.spentUsd)}`) : null,
+        ),
+      ),
+      p.officeId ? h('button', { class: 'btn btn-small', 'aria-label': `Ver ${p.name}`, onclick: () => see(p.officeId!) }, icon('eye', 14), 'Ver') : call,
+    )
+  }
+
+  const renderPeople = (q: string) => {
+    const empty = (text: string) => list.replaceChildren(h('div', { class: 'resume-empty' }, text))
+    if (peopleError) return empty(peopleError)
+    if (!people) return empty('Carregando…')
+    const shown = people.filter((p) => !q || [p.name, p.cwd, p.kind === 'bot' ? 'bot' : 'agente'].some((v) => v?.toLowerCase().includes(q)))
+    if (!shown.length) return empty(people.length ? 'Ninguém com esse texto.' : 'Ninguém trabalhou aqui ainda.')
+    list.replaceChildren(...shown.slice(0, PEOPLE_SHOWN).map(personRow), ...(shown.length > PEOPLE_SHOWN ? [h('div', { class: 'resume-empty' }, `Mostrando ${PEOPLE_SHOWN} de ${shown.length}. Busque pelo nome ou pela pasta para achar os outros.`)] : []))
+  }
+
   const render = () => {
     const q = search.value.trim().toLowerCase()
+    hint.textContent = HINT[groupBy === 'people' ? 'people' : 'sessions']
+    search.placeholder = groupBy === 'people' ? 'Buscar por nome ou pasta…' : 'Buscar por título, pedido ou pasta…'
+    if (groupBy === 'people') return renderPeople(q)
+    if (!loaded) return list.replaceChildren(h('div', { class: 'resume-empty' }, 'Carregando sessões…'))
     const shown = sessions.filter((s) => !q || [s.title, s.firstPrompt, s.cwd, s.branch, s.sessionId].some((v) => v?.toLowerCase().includes(q)))
     if (!shown.length) {
       list.replaceChildren(h('div', { class: 'resume-empty' }, sessions.length ? 'Nenhuma sessão com esse texto.' : 'Nenhuma sessão salva ainda.'))
@@ -176,33 +247,55 @@ export function openResume(
     h('button', {
       class: `seg-btn${groupBy === key ? ' on' : ''}`,
       type: 'button',
+      role: 'tab',
+      'data-key': key,
+      'aria-selected': String(groupBy === key),
       onclick: () => {
         groupBy = key
         localStorage.setItem(GROUP_KEY, key)
-        for (const b of tabs.children) b.classList.toggle('on', b === tabs.children[key === 'project' ? 0 : 1])
+        for (const b of tabs.children) {
+          const on = (b as HTMLElement).dataset.key === key
+          b.classList.toggle('on', on)
+          b.setAttribute('aria-selected', String(on))
+        }
         render()
       },
     }, label)
-  const tabs = h('div', { class: 'seg resume-tabs', role: 'tablist' }, tabBtn('project', 'Por projeto'), tabBtn('day', 'Por data'))
+  const tabs = h('div', { class: 'seg resume-tabs', role: 'tablist' }, tabBtn('project', 'Por projeto'), tabBtn('day', 'Por data'), tabBtn('people', 'Agentes e bots'))
+  const hint = h('div', { class: 'field-hint' })
 
   search.addEventListener('input', render)
   const el = modal(
     'Central de resume',
-    [h('div', { class: 'field-hint' }, 'Sessões recentes do Claude Code nesta máquina, do terminal ou do escritório. "Chamar" traz a sessão de volta como agente, com o histórico.'), h('div', { class: 'resume-bar' }, search, tabs), list],
+    [hint, h('div', { class: 'resume-bar' }, search, tabs), list],
     [h('button', { class: 'btn', onclick: close }, 'Fechar')],
     close,
   )
   el.classList.add('backdrop-resume')
   root.append(el)
   search.focus()
+  render()
+  window.office.agentHistory().then(
+    (p) => {
+      people = p
+      if (groupBy === 'people') render()
+    },
+    (err: unknown) => {
+      peopleError = cleanError(err)
+      if (groupBy === 'people') render()
+    },
+  )
 
   window.office
     .listSessions()
     .then((s) => {
       sessions = s
-      render()
+      loaded = true
+      if (groupBy !== 'people') render()
     })
-    .catch((err) => list.replaceChildren(h('div', { class: 'resume-empty' }, cleanError(err))))
+    .catch((err) => {
+      if (groupBy !== 'people') list.replaceChildren(h('div', { class: 'resume-empty' }, cleanError(err)))
+    })
 }
 
 function dayGroup(t: number): string {

@@ -127,7 +127,8 @@ export abstract class AgentBase extends EventEmitter {
     const q = agent.query
     q?.getContextUsage({ detail: 'summary' })
       .then((c) => {
-        if (agent.query === q) this.setContext(agent, c.totalTokens, c.rawMaxTokens)
+        // The session never grows past its chosen size, so the gauge fills against it.
+        if (agent.query === q) this.setContext(agent, c.totalTokens, Math.min(c.rawMaxTokens, agent.summary.sessionTokens ?? Infinity))
       })
       .catch(() => undefined)
   }
@@ -176,6 +177,7 @@ export abstract class AgentBase extends EventEmitter {
   protected abstract watchSquad(agent: Agent): void
   protected abstract run(agent: Agent, prompt: Prompt): void
   protected abstract failover(agent: Agent, hit: { resetsAt?: number }): boolean
+  protected abstract closeProcess(agent: Agent): void
   protected abstract trackSubagents(agent: Agent, msg: Extract<SDKMessage, { type: 'system' }>): void
   protected abstract subLogs(agent: Agent): SubagentLogs
   protected abstract subagentMessage(agent: Agent, parentToolUseId: string, role: 'assistant' | 'user', content: unknown): void

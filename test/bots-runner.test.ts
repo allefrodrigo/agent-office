@@ -398,6 +398,10 @@ describe('BotRunner: parar, rodar agora, automações, conversa nova', () => {
     expect(b).toMatchObject({ model: 'opus', effort: 'high' })
     expect(manager.configured.at(-1)).toEqual({ id: b.agentId, patch: { model: 'opus', effort: 'high' } })
     expect(runner.configure('gabi', { model: '' }).model).toBeUndefined()
+    // O cartão do escritório: nome, permissões e tamanho, sem mexer no resto.
+    expect(runner.configure('gabi', { name: 'Gabriela', permissionMode: 'acceptEdits', sessionTokens: 200_000 })).toMatchObject({ name: 'Gabriela', permissionMode: 'acceptEdits', sessionTokens: 200_000, effort: 'high' })
+    expect(manager.configured.at(-1)!.patch).toMatchObject({ name: 'Gabriela', permissionMode: 'acceptEdits', sessionTokens: 200_000 })
+    expect(runner.configure('gabi', { sessionTokens: 0 })).not.toHaveProperty('sessionTokens')
   })
 
   it('perfil salvo: mesmo lugar reconfigura; outro lugar dispensa o agente e esquece a conversa', async () => {

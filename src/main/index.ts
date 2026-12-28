@@ -41,6 +41,7 @@ import { registerSessionsIpc } from './ipc/sessions'
 import { registerSettingsIpc } from './ipc/settings'
 import { registerSquadsIpc } from './ipc/squads'
 import { registerBackstageIpc } from './ipc/backstage'
+import { registerMachineIpc } from './ipc/machine'
 import { Backstage } from './backstage'
 import { ToolsDesk } from './backstage/tools'
 import { registerRoutinesIpc } from './ipc/routines'
@@ -676,6 +677,7 @@ app.whenReady().then(async () => {
   registerSquadsIpc(ipc)
   registerRoutinesIpc(ipc)
   registerBackstageIpc(ipc)
+  registerMachineIpc(ipc)
   registerCreativeIpc(ipc)
   registerCreativeLibraryIpc(ipc)
   registerMeetingsIpc(ipc)
