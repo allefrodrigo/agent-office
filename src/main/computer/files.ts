@@ -3,6 +3,7 @@ import { open, readdir, realpath, stat } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { baseName, fileKind, isMedia, mediaPathsIn, touchedFiles } from '@shared/computer'
 import type { AgentSummary, ComputerEntry, ComputerFile, ComputerItem } from '@shared/types'
+import { localPath } from '../fs-safe'
 import { fileDiff, insideRoot, repoRoot } from '../git'
 import { git, zsplit } from '../git/run'
 
@@ -21,16 +22,6 @@ const HIDDEN = new Set(['.git', '.DS_Store', 'Thumbs.db'])
 
 /** Where the agent works: its copy of the repo, or the folder it was called in. */
 export const rootOf = (a: Pick<AgentSummary, 'cwd' | 'worktree'>): string => a.worktree?.path ?? a.cwd
-
-/**
- * An absolute path on this machine's own disk; null for the rest. A network path (\\server\share)
- * named in an agent's output would make Windows send the user's credentials to that server.
- */
-export function localPath(path: string, base?: string): string | null {
-  if (!path || path.length > 4096 || path.includes('\0') || /^(\\\\|\/\/)/.test(path)) return null
-  const abs = isAbsolute(path) ? resolve(path) : base ? resolve(base, path) : null
-  return abs && !/^\\\\/.test(abs) ? abs : null
-}
 
 const within = (root: string, path: string): boolean => {
   const rel = relative(root, path)

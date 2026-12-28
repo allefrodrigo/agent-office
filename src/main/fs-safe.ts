@@ -1,5 +1,5 @@
 import { closeSync, fsyncSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from 'node:fs'
-import { basename, dirname, extname, join } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import type { DataNotice } from '@shared/types'
 import { log } from './log'
 
@@ -217,4 +217,14 @@ export const dataNotices = (): DataNotice[] => [...notices]
 export function onDataNotice(l: NoticeListener): () => void {
   listeners.add(l)
   return () => listeners.delete(l)
+}
+
+/**
+ * An absolute path on this machine's own disk; null for the rest. A network path (\\server\share)
+ * named in an agent's output would make Windows send the user's credentials to that server.
+ */
+export function localPath(path: string, base?: string): string | null {
+  if (!path || path.length > 4096 || path.includes('\0') || /^(\\\\|\/\/)/.test(path)) return null
+  const abs = isAbsolute(path) ? resolve(path) : base ? resolve(base, path) : null
+  return abs && !/^\\\\/.test(abs) ? abs : null
 }
