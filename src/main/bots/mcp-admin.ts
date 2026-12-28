@@ -26,7 +26,7 @@ import {
 } from '@shared/types'
 import { cleanBotDraft, cleanRoutineDraft, type CleanBotDraft } from '../validate'
 import { cleanBotTriggerDraft } from './automation-validate'
-import { automationNeedsYes, guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
+import { automationNeedsYes, cardLine, cardText, guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
 import type { BotsApi } from './api'
 import type { BotToolSet } from './mcp'
 import type { BotTriggers } from './triggers'
@@ -203,16 +203,20 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
      * asking, and an agent may have written them while it still asked (no yes then). So the card
      * that lets it stop asking shows them; `autosOf` is whose automations it gets.
      */
-    const unguardedJobs = (before: Pick<Bot, 'permissionMode' | 'askBefore'>, after: Pick<Bot, 'permissionMode' | 'askBefore' | 'role'>, autosOf?: string) => {
+    const unguardedJobs = (before: Pick<Bot, 'permissionMode' | 'askBefore' | 'role'>, after: Pick<Bot, 'permissionMode' | 'askBefore' | 'role'>, autosOf?: string) => {
       if (!guarded(before) || guarded(after)) return []
       const autos = autosOf
         ? [
-            ...routinesOf(autosOf).map((r) => `"${r.name}"${r.enabled ? '' : ' (pausada)'}: ${r.prompt.trim() ? oneLine(r.prompt, 300) : 'a função do bot'}`),
-            ...triggersOf(autosOf).map((t) => `"${t.name}"${t.enabled ? '' : ' (pausado)'}: ${oneLine(t.prompt, 300)}`),
+            ...routinesOf(autosOf).map((r) => `"${cardLine(r.name)}"${r.enabled ? '' : ' (pausada)'}: ${r.prompt.trim() ? cardText(r.prompt) : 'a função do bot'}`),
+            ...triggersOf(autosOf).map((t) => `"${cardLine(t.name)}"${t.enabled ? '' : ' (pausado)'}: ${cardText(t.prompt)}`),
           ]
         : []
-      return [`Função que passa a rodar sem pedir tudo: ${oneLine(after.role, 300)}`, ...autos.map((a) => `Automação que passa a rodar sem pedir tudo: ${a}`)]
+      // A new role is already on the card, by powerChanges.
+      const role = after.role === before.role ? [`Função que passa a rodar sem pedir tudo: ${cardText(after.role)}`] : []
+      return [...role, ...autos.map((a) => `Automação que passa a rodar sem pedir tudo: ${a}`)]
     }
+    /** A task on the card: whose it is, and all of it. */
+    const taskLine = (what: string, bot: Pick<Bot, 'permissionMode'>, task: string) => `${what} para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${cardText(task)}`
     /**
      * The card waits for the player, and meanwhile the bot (or its automations) may change, by
      * another call of the agent too. The yes covers only the lines it showed: when the change,
@@ -254,7 +258,7 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
     /** Waits for the player's yes when there are reasons; throws on a no. */
     const confirm = async (toolName: string, title: string, reasons: string[], input: Record<string, unknown>) => {
       if (!reasons.length) return
-      const answer = await host.ask(agent, { tool: `mcp__office__${toolName}`, title, detail: reasons.map((r) => `• ${r}`).join('\n'), input })
+      const answer = await host.ask(agent, { tool: `mcp__office__${toolName}`, title: cardLine(title), detail: reasons.map((r) => `• ${r}`).join('\n'), input })
       if (!answer.ok) throw new Error(`A pessoa não aprovou${answer.message ? `: ${answer.message}` : '.'} Nada mudou.`)
     }
 
@@ -377,7 +381,7 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
             // The baseline is what the gallery gives (a template's own settings need no yes), in no folder yet.
             const baseline: BotPower = { ...power({ ...after, ...base, accounts: undefined, dailyBudgetUsd: 0 } as CleanBotDraft), floor: '', cwd: undefined }
             const reasons = powerChanges(baseline, power(after), safeFolders())
-            if (schedule && args.schedule_task && taskNeedsYes(after, args.schedule_task)) reasons.push(`Agenda com tarefa própria para um bot em "${MODE_LABEL[after.permissionMode]}" que não pede tudo`)
+            if (schedule && args.schedule_task && taskNeedsYes(after, args.schedule_task)) reasons.push(taskLine('Agenda com tarefa própria', after, args.schedule_task))
             await confirm('bot_create', `Posso criar o bot ${after.name}?`, reasons, args as Record<string, unknown>)
             const bot = host.api.saveBot(draft)
             let line = `Criei o bot ${bot.name} (id ${bot.id}) em ${place(bot)}, modo ${MODE_LABEL[bot.permissionMode]}.`
@@ -497,16 +501,26 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
         },
         (args) =>
           run(async () => {
-            const bot = findBot(args.bot)
-            // Only this bot's own: an id from another bot would move that schedule, task and all, with no yes.
-            const old = args.automation ? routinesOf(bot.id).find((r) => r.id === args.automation) : undefined
-            if (args.automation && !old) throw new Error(`Não achei a agenda ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
-            const task = args.task ?? old?.prompt ?? ''
-            if (automationNeedsYes(bot, task, args.enabled ?? old?.enabled ?? true, old)) {
-              const title = old && !taskNeedsYes(bot, task, old.prompt) ? `Posso religar a agenda "${old.name}" de ${bot.name}?` : `Posso dar uma tarefa nova ao bot ${bot.name}?`
-              await confirm('bot_schedule_save', title, [`Tarefa de agenda para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(task, 300)}`], args as Record<string, unknown>)
+            const botId = findBot(args.bot).id
+            /** The bot and its schedule now, and what needs a yes: read again after the card, which may wait long. */
+            const look = () => {
+              const bot = findBot(botId)
+              // Only this bot's own: an id from another bot would move that schedule, task and all, with no yes.
+              const old = args.automation ? routinesOf(bot.id).find((r) => r.id === args.automation) : undefined
+              if (args.automation && !old) throw new Error(`Não achei a agenda ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
+              const task = args.task ?? old?.prompt ?? ''
+              const reasons = automationNeedsYes(bot, task, args.enabled ?? old?.enabled ?? true, old) ? [taskLine('Tarefa de agenda', bot, task)] : []
+              return { bot, old, task, reasons }
             }
-            const r = saveSchedule(findBot(bot.id), { ...args, schedule: args.schedule ? toSchedule(args.schedule) : undefined }, old)
+            const asked = look()
+            const title =
+              asked.old && !taskNeedsYes(asked.bot, asked.task, asked.old.prompt)
+                ? `Posso religar a agenda "${asked.old.name}" de ${asked.bot.name}?`
+                : `Posso dar uma tarefa nova ao bot ${asked.bot.name}?`
+            await confirm('bot_schedule_save', title, asked.reasons, args as Record<string, unknown>)
+            const { bot, old, reasons } = look()
+            stillCovered(asked.reasons, reasons)
+            const r = saveSchedule(bot, { ...args, schedule: args.schedule ? toSchedule(args.schedule) : undefined }, old)
             return `${old ? 'Agenda mudada' : 'Agenda ligada'} em ${bot.name}: ${scheduleLine(r)}.`
           }),
       ),
@@ -529,39 +543,49 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
         },
         (args) =>
           run(async () => {
-            const bot = findBot(args.bot)
-            // Only this bot's own: an id from another bot would move that event, task and all.
-            const old = args.automation ? triggersOf(bot.id).find((t) => t.id === args.automation) : undefined
-            if (args.automation && !old) throw new Error(`Não achei o evento ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
-            const kind = args.event ?? old?.kind
-            if (!kind) throw new Error('Diga qual evento em event: ticket-created, ticket-moved, meeting-ata ou bot-done.')
-            const prompt = args.task ?? old?.prompt ?? ''
-            const same = old && old.kind === kind
-            const filter: BotEventTrigger['filter'] = {
-              ...(args.floor !== undefined ? (args.floor ? { floor: findFloor(args.floor) } : {}) : same && old.filter.floor ? { floor: old.filter.floor } : {}),
-              ...(args.tags !== undefined ? { tags: args.tags } : same && old.filter.tags ? { tags: old.filter.tags } : {}),
-              ...(args.column !== undefined ? { column: args.column } : same && old.filter.column ? { column: old.filter.column } : {}),
-              ...(args.after_bot !== undefined ? (args.after_bot ? { botId: findBot(args.after_bot).id } : {}) : same && old.filter.botId ? { botId: old.filter.botId } : {}),
-              ...(args.only_ok !== undefined ? { onlyOk: args.only_ok } : same && old.filter.onlyOk ? { onlyOk: true } : {}),
+            const botId = findBot(args.bot).id
+            /** The bot, the event as it will be saved, and what needs a yes: read again after the card, which may wait long. */
+            const look = () => {
+              const bot = findBot(botId)
+              // Only this bot's own: an id from another bot would move that event, task and all.
+              const old = args.automation ? triggersOf(bot.id).find((t) => t.id === args.automation) : undefined
+              if (args.automation && !old) throw new Error(`Não achei o evento ${args.automation} em ${bot.name}. Veja os ids com bot_get.`)
+              const kind = args.event ?? old?.kind
+              if (!kind) throw new Error('Diga qual evento em event: ticket-created, ticket-moved, meeting-ata ou bot-done.')
+              const prompt = args.task ?? old?.prompt ?? ''
+              const same = old && old.kind === kind
+              const filter: BotEventTrigger['filter'] = {
+                ...(args.floor !== undefined ? (args.floor ? { floor: findFloor(args.floor) } : {}) : same && old.filter.floor ? { floor: old.filter.floor } : {}),
+                ...(args.tags !== undefined ? { tags: args.tags } : same && old.filter.tags ? { tags: old.filter.tags } : {}),
+                ...(args.column !== undefined ? { column: args.column } : same && old.filter.column ? { column: old.filter.column } : {}),
+                ...(args.after_bot !== undefined ? (args.after_bot ? { botId: findBot(args.after_bot).id } : {}) : same && old.filter.botId ? { botId: old.filter.botId } : {}),
+                ...(args.only_ok !== undefined ? { onlyOk: args.only_ok } : same && old.filter.onlyOk ? { onlyOk: true } : {}),
+              }
+              const other = filter.botId ? host.bots().find((b) => b.id === filter.botId)?.name : undefined
+              const draft = cleanBotTriggerDraft(
+                {
+                  ...(old ? { id: old.id } : {}),
+                  botId: bot.id,
+                  name: args.name ?? old?.name ?? clip(eventLabel(kind, filter, other), ROUTINE_LIMITS.name),
+                  kind,
+                  filter,
+                  prompt,
+                  enabled: args.enabled ?? old?.enabled ?? true,
+                  maxPerHour: args.max_per_hour ?? old?.maxPerHour,
+                },
+                { bots: host.bots(), projects: projects(), perHourDefault: { ...CHAT_DEFAULTS, ...host.settings().chat }.maxEventRunsPerHour },
+              )
+              const reasons = automationNeedsYes(bot, draft.prompt, draft.enabled, old) ? [taskLine('Tarefa de evento', bot, draft.prompt)] : []
+              return { bot, old, other, draft, reasons }
             }
-            const other = filter.botId ? host.bots().find((b) => b.id === filter.botId)?.name : undefined
-            const draft = cleanBotTriggerDraft(
-              {
-                ...(old ? { id: old.id } : {}),
-                botId: bot.id,
-                name: args.name ?? old?.name ?? clip(eventLabel(kind, filter, other), ROUTINE_LIMITS.name),
-                kind,
-                filter,
-                prompt,
-                enabled: args.enabled ?? old?.enabled ?? true,
-                maxPerHour: args.max_per_hour ?? old?.maxPerHour,
-              },
-              { bots: host.bots(), projects: projects(), perHourDefault: { ...CHAT_DEFAULTS, ...host.settings().chat }.maxEventRunsPerHour },
-            )
-            if (automationNeedsYes(bot, draft.prompt, draft.enabled, old)) {
-              const title = old && !taskNeedsYes(bot, draft.prompt, old.prompt) ? `Posso religar o evento "${old.name}" de ${bot.name}?` : `Posso dar uma tarefa nova ao bot ${bot.name}?`
-              await confirm('bot_trigger_save', title, [`Tarefa de evento para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: ${oneLine(draft.prompt, 300)}`], args as Record<string, unknown>)
-            }
+            const asked = look()
+            const title =
+              asked.old && !taskNeedsYes(asked.bot, asked.draft.prompt, asked.old.prompt)
+                ? `Posso religar o evento "${asked.old.name}" de ${asked.bot.name}?`
+                : `Posso dar uma tarefa nova ao bot ${asked.bot.name}?`
+            await confirm('bot_trigger_save', title, asked.reasons, args as Record<string, unknown>)
+            const { bot, old, other, draft, reasons } = look()
+            stillCovered(asked.reasons, reasons)
             const t = host.triggers.save(draft)
             return `${old ? 'Evento mudado' : 'Evento ligado'} em ${bot.name}: "${t.name}" (id ${t.id}) · ${eventLabel(t.kind, t.filter, other)} · ${t.enabled ? 'ligado' : 'pausado'} · até ${t.maxPerHour}/h.`
           }),
@@ -581,11 +605,14 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               if (!args.bot) throw new Error('Diga qual automação (automation) ou de qual bot (bot).')
               if (args.action === 'delete') throw new Error('Para apagar, diga qual automação pelo id (bot_get mostra).')
               const bot = findBot(args.bot)
-              if (on && !guarded(bot)) {
-                const tasks = [...routinesOf(bot.id).filter((r) => !r.enabled), ...triggersOf(bot.id).filter((t) => !t.enabled)].filter((a) => a.prompt.trim())
-                const lines = tasks.map((a) => `Tarefa para um bot em "${MODE_LABEL[bot.permissionMode]}" que não pede tudo: "${a.name}": ${oneLine(a.prompt, 300)}`)
-                await confirm('bot_automation_update', `Posso retomar as automações de ${bot.name}?`, lines, args as Record<string, unknown>)
+              const reasons = () => {
+                const b = findBot(bot.id)
+                if (!on || guarded(b)) return []
+                return [...routinesOf(b.id), ...triggersOf(b.id)].filter((a) => !a.enabled && a.prompt.trim()).map((a) => taskLine(`Tarefa de "${cardLine(a.name)}"`, b, a.prompt))
               }
+              const shown = reasons()
+              await confirm('bot_automation_update', `Posso retomar as automações de ${bot.name}?`, shown, args as Record<string, unknown>)
+              stillCovered(shown, reasons())
               const n = host.routines.setEnabledForBot(bot.id, on) + host.triggers.setEnabledForBot(bot.id, on)
               return n ? `${on ? 'Retomei' : 'Pausei'} ${n} automaç${n > 1 ? 'ões' : 'ão'} de ${bot.name}.` : `Nada a ${on ? 'retomar' : 'pausar'} em ${bot.name}.`
             }
@@ -602,11 +629,14 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               return `Apaguei a automação "${name}" de ${botName}.`
             }
             // Resuming starts a task running on its own: on a bot that does not ask for everything, it waits for a yes.
-            const owner = host.bots().find((b) => b.id === botId)
-            const task = (r?.prompt ?? t!.prompt).trim()
-            if (on && !(r?.enabled ?? t!.enabled) && owner && !guarded(owner) && task) {
-              await confirm('bot_automation_update', `Posso retomar a automação "${name}" de ${botName}?`, [`Tarefa para um bot em "${MODE_LABEL[owner.permissionMode]}" que não pede tudo: ${oneLine(task, 300)}`], args as Record<string, unknown>)
+            const reasons = () => {
+              const owner = host.bots().find((b) => b.id === botId)
+              const a = [...host.routines.list(), ...host.triggers.list()].find((x) => x.id === args.automation)
+              return on && a && !a.enabled && owner && !guarded(owner) && a.prompt.trim() ? [taskLine('Tarefa', owner, a.prompt)] : []
             }
+            const shown = reasons()
+            await confirm('bot_automation_update', `Posso retomar a automação "${name}" de ${botName}?`, shown, args as Record<string, unknown>)
+            stillCovered(shown, reasons())
             if (r) {
               const x = host.routines.setEnabled(r.id, on)
               return `${on ? 'Retomei' : 'Pausei'} "${name}" de ${botName}${on && x.nextAt ? `: próxima ${formatWhen(x.nextAt, now())}` : ''}.`

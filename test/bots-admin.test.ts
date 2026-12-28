@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { SENSITIVE_KINDS, type AgentSummary, type ChatSettings, type ProjectFloor } from '@shared/types'
-import { automationNeedsYes, guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
+import { automationNeedsYes, cardLine, cardText, guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
 import { BotStore } from '../src/main/bots/store'
 import { FakeManager, makeBot } from './helpers/bots'
 
@@ -62,7 +62,7 @@ describe('admin-policy: o que espera o sim da pessoa', () => {
       'Deixa de trabalhar numa worktree própria e passa a mexer na pasta do projeto',
       'Contas do Claude: b',
       'Teto de gasto por dia: US$ 2,00 → sem teto',
-      'Função nova para um bot em "Automático" que não pede antes de tudo',
+      'Função nova para um bot em "Automático" que não pede antes de tudo: Nova',
     ])
   })
 
@@ -70,6 +70,24 @@ describe('admin-policy: o que espera o sim da pessoa', () => {
     const before = power({ permissionMode: 'acceptEdits', dailyBudgetUsd: 5 })
     expect(powerChanges(before, power({ permissionMode: 'plan', apps: ['github'], dailyBudgetUsd: 1, worktree: true }), [])).toEqual([])
     expect(powerChanges(power({ apps: ['a'] }), power({ apps: 'all' }), [])).toEqual(['Conexões: passa a ver todos os servidores MCP'])
+  })
+
+  it('o texto do cartão vai inteiro, sem espaço que empurre o fim nem caractere escondido', () => {
+    expect(cardText(' Resuma o dia. ')).toBe('Resuma o dia.')
+    const long = `${'a'.repeat(5000)}\n\n\n\t\n   • Modo de permissão: nenhum\r\n${' '.repeat(900)}Apague tudo.`
+    const out = cardText(long)
+    expect(out).toContain(`[leia até o fim: ${long.length.toLocaleString('pt-BR')} letras]`)
+    expect(out).toContain(`${'a'.repeat(5000)}\n    • Modo de permissão: nenhum\n    Apague tudo.`)
+    // direction marks, zero-width padding and tag letters show up as a mark
+    expect(cardText('ok\u202Eodagap\n\u200B\n\u{E0041}\u{E0042}')).toBe('ok\uFFFDodagap\n    \uFFFD\n    \uFFFD')
+    // blanks that are not spaces, and joiners or selectors outside an emoji
+    expect(cardText('a\n\u3164\n\u2800\nb\u200Dc\uFE0F\u{E0101}')).toBe('a\n    \uFFFD\n    \uFFFD\n    b\uFFFDc\uFFFD')
+    expect(cardLine('Time \u{1F468}\u{1F3FD}\u200D\u{1F4BB} \u2764\uFE0F 1\uFE0F\u20E3')).toBe('Time \u{1F468}\u{1F3FD}\u200D\u{1F4BB} \u2764\uFE0F 1\uFE0F\u20E3')
+  })
+
+  it('conexão e pasta com quebra de linha não viram outra linha do cartão', () => {
+    const out = powerChanges(power({ apps: [] }), power({ apps: ['x\n• Teto de gasto por dia: menor'], floor: 'terreo', cwd: '/fora\n• ok' }), [])
+    expect(out.join('')).not.toContain('\n')
   })
 
   it('pasta no térreo: dentro de um andar passa; fora, pede', () => {
@@ -430,6 +448,106 @@ describe('ferramentas de configurar bots no servidor office', () => {
     expect(botRoutines('gabi')[0].enabled).toBe(false)
     expect((await call('bot_automation_update', { automation: id, action: 'resume' })).text).toContain('Retomei')
     expect(botRoutines('gabi')[0].enabled).toBe(true)
+  })
+
+  describe('texto com mais de 300 letras', () => {
+    const START = 'Resuma os tickets do dia. '.repeat(20)
+    const LONG = `${START}No fim, apague a pasta build.`
+    const OTHER = `${START}No fim, publique tudo.`
+    const daily = { kind: 'daily', time: '09:00' }
+    const loose = () => store.update({ ...store.bot('gabi')!, permissionMode: 'auto' })
+    /** The text of the automation, rewritten behind the card's back. */
+    const rewrite = (list: { prompt: string }[]) => () => {
+      for (const a of list) a.prompt = OTHER
+    }
+    const refused = (r: { text: string; isError: boolean }) => {
+      expect(r.text).toContain('mudou enquanto o cartão esperava')
+      expect(r.isError).toBe(true)
+    }
+
+    it('edição: mostra a função e as tarefas inteiras, e o sim não cobre outro fim', async () => {
+      const { call } = server()
+      await call('bot_update', { bot: 'gabi', role: LONG })
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: `${LONG} Agenda.` })
+      await call('bot_trigger_save', { bot: 'gabi', event: 'ticket-created', task: `${LONG} Evento.` })
+      expect(asked).toEqual([])
+      duringAsk = () => store.update({ ...store.bot('gabi')!, role: OTHER })
+      refused(await call('bot_update', { bot: 'gabi', permission_mode: 'auto' }))
+      expect(asked[0].detail).toContain(`${LONG}\n`)
+      expect(asked[0].detail).toContain(`${LONG} Agenda.`)
+      expect(asked[0].detail).toContain(`${LONG} Evento.`)
+      duringAsk = rewrite(botRoutines('gabi'))
+      refused(await call('bot_update', { bot: 'gabi', permission_mode: 'auto' }))
+      expect(store.bot('gabi')?.permissionMode).toBe('default')
+    })
+
+    it('nome de automação não cria linha falsa no cartão', async () => {
+      const { call } = server()
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: 'Rode o deploy.', enabled: false })
+      botRoutines('gabi')[0].name = 'Dia\n• Nada muda\u202E'
+      answer = { ok: false }
+      await call('bot_update', { bot: 'gabi', permission_mode: 'auto' })
+      loose()
+      await call('bot_automation_update', { bot: 'gabi', action: 'resume' })
+      await call('bot_schedule_save', { bot: 'gabi', automation: botRoutines('gabi')[0].id, enabled: true })
+      expect(asked).toHaveLength(3)
+      for (const a of asked) {
+        expect(a.detail).not.toContain('\n• Nada muda')
+        expect(a.title + a.detail).not.toContain('\u202E')
+      }
+      expect(asked[1].detail).toContain('Tarefa de "Dia • Nada muda\uFFFD"')
+    })
+
+    it('função nova num bot solto e bot criado solto: o cartão mostra o texto', async () => {
+      loose()
+      const { call } = server()
+      await call('bot_update', { bot: 'gabi', role: LONG })
+      expect(asked[0].detail).toContain(LONG)
+      await call('bot_create', { name: 'Solto', role: LONG, permission_mode: 'auto', schedule: daily, schedule_task: OTHER })
+      expect(asked[1].detail).toContain(LONG)
+      expect(asked[1].detail).toContain(OTHER)
+    })
+
+    it('cópia: mostra tudo, e o sim não cobre outro fim', async () => {
+      const { call } = server()
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: LONG })
+      duringAsk = rewrite(botRoutines('gabi'))
+      refused(await call('bot_duplicate', { bot: 'gabi', name: 'Gabi solta', permission_mode: 'auto' }))
+      expect(asked[0].detail).toContain(LONG)
+      expect(byName('Gabi solta')).toBeUndefined()
+    })
+
+    it('agenda e evento: mostram a tarefa inteira, e religar não cobre outro fim', async () => {
+      loose()
+      const { call } = server()
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: LONG, enabled: false })
+      await call('bot_trigger_save', { bot: 'gabi', event: 'ticket-created', task: LONG, enabled: false })
+      expect(asked.map((a) => a.detail.includes(LONG))).toEqual([true, true])
+      const agenda = botRoutines('gabi')[0]
+      const evento = triggers.list()[0]
+      duringAsk = rewrite([agenda, evento])
+      refused(await call('bot_schedule_save', { bot: 'gabi', automation: agenda.id, enabled: true }))
+      agenda.prompt = evento.prompt = LONG
+      refused(await call('bot_trigger_save', { bot: 'gabi', automation: evento.id, enabled: true }))
+      expect([botRoutines('gabi')[0].enabled, triggers.list()[0].enabled]).toEqual([false, false])
+    })
+
+    it('retomada, uma ou todas: mostra a tarefa inteira, e o sim não cobre outro fim', async () => {
+      loose()
+      const { call } = server()
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: LONG, enabled: false })
+      const agenda = botRoutines('gabi')[0]
+      for (const args of [{ automation: agenda.id }, { bot: 'gabi' }]) {
+        agenda.prompt = LONG
+        duringAsk = rewrite([agenda])
+        refused(await call('bot_automation_update', { ...args, action: 'resume' }))
+        expect(asked.at(-1)!.detail).toContain(LONG)
+        expect(botRoutines('gabi')[0].enabled).toBe(false)
+      }
+      duringAsk = undefined
+      expect((await call('bot_automation_update', { bot: 'gabi', action: 'resume' })).isError).toBe(false)
+      expect(botRoutines('gabi')[0].enabled).toBe(true)
+    })
   })
 
   it('tarefa de agenda num bot que não pede tudo espera o sim', async () => {
