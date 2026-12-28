@@ -44,18 +44,28 @@ export function within(child: string, folder: string): boolean {
   return c === f || c.startsWith(f.endsWith(sep) ? f : f + sep)
 }
 
+/**
+ * Characters that show nothing or flip the text's direction, where a text could hide from the player what
+ * the bot will read. The joiner and the variation selector stay only inside an emoji.
+ */
+const HIDDEN =
+  /(?:(?!(?<=[\p{Extended_Pictographic}#*\d])\uFE0F|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic}))[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800])+/gu
+
+/** A name, a folder or any short text of the approval card: one line, what does not show becomes "\uFFFD". */
+export const cardLine = (s: string): string => s.replace(/\s+/g, ' ').replace(HIDDEN, '\uFFFD').trim()
+
 /** From this many letters on, the card says how long the text is: there is more below the fold. */
 const LONG_TEXT = 300
 
 /**
  * A role or a task for the approval card, whole: what the yes lets run must be readable there. Blank
  * lines go and the other lines are indented, so a text cannot push its end out of sight nor pass for
- * another line of the card. Characters that do not show (or flip the text's direction) become "\uFFFD".
+ * another line of the card.
  */
 export function cardText(text: string): string {
   const lines = text
     .split(/[\r\n\u2028\u2029]+/)
-    .map((l) => l.replace(/\s+/g, ' ').replace(/\u200D/g, '').replace(/[\p{Cc}\p{Cf}]+/gu, '\uFFFD').trim())
+    .map(cardLine)
     .filter(Boolean)
   const size = text.trim().length
   return `${size > LONG_TEXT ? `[leia até o fim: ${size.toLocaleString('pt-BR')} letras] ` : ''}${lines.join('\n    ')}`
@@ -83,13 +93,13 @@ export function powerChanges(before: BotPower, after: BotPower, safeFolders: rea
     if (after.apps === 'all') out.push('Conexões: passa a ver todos os servidores MCP')
     else {
       const added = after.apps.filter((a) => !was.includes(a))
-      if (added.length) out.push(`Conexões novas: ${added.join(', ')}`)
+      if (added.length) out.push(`Conexões novas: ${added.map(cardLine).join(', ')}`)
     }
   }
   if (before.worktree && !after.worktree) out.push('Deixa de trabalhar numa worktree própria e passa a mexer na pasta do projeto')
   const moved = after.floor !== before.floor || (after.floor === BOT_GROUND_FLOOR && after.cwd !== before.cwd)
   if (moved && after.floor === BOT_GROUND_FLOOR && after.cwd && !safeFolders.some((f) => within(after.cwd as string, f))) {
-    out.push(`Trabalha numa pasta fora dos andares: ${after.cwd}`)
+    out.push(`Trabalha numa pasta fora dos andares: ${cardLine(after.cwd)}`)
   }
   if (JSON.stringify(after.accounts ?? null) !== JSON.stringify(before.accounts ?? null)) {
     out.push(`Contas do Claude: ${after.accounts?.length ? after.accounts.join(', ') : 'as do andar'}`)

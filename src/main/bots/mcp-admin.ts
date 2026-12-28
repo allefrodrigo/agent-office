@@ -26,7 +26,7 @@ import {
 } from '@shared/types'
 import { cleanBotDraft, cleanRoutineDraft, type CleanBotDraft } from '../validate'
 import { cleanBotTriggerDraft } from './automation-validate'
-import { automationNeedsYes, cardText, guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
+import { automationNeedsYes, cardLine, cardText, guarded, MODE_LABEL, powerChanges, realPath, taskNeedsYes, type BotPower } from './admin-policy'
 import type { BotsApi } from './api'
 import type { BotToolSet } from './mcp'
 import type { BotTriggers } from './triggers'
@@ -207,8 +207,8 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
       if (!guarded(before) || guarded(after)) return []
       const autos = autosOf
         ? [
-            ...routinesOf(autosOf).map((r) => `"${r.name}"${r.enabled ? '' : ' (pausada)'}: ${r.prompt.trim() ? cardText(r.prompt) : 'a função do bot'}`),
-            ...triggersOf(autosOf).map((t) => `"${t.name}"${t.enabled ? '' : ' (pausado)'}: ${cardText(t.prompt)}`),
+            ...routinesOf(autosOf).map((r) => `"${cardLine(r.name)}"${r.enabled ? '' : ' (pausada)'}: ${r.prompt.trim() ? cardText(r.prompt) : 'a função do bot'}`),
+            ...triggersOf(autosOf).map((t) => `"${cardLine(t.name)}"${t.enabled ? '' : ' (pausado)'}: ${cardText(t.prompt)}`),
           ]
         : []
       // A new role is already on the card, by powerChanges.
@@ -258,7 +258,7 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
     /** Waits for the player's yes when there are reasons; throws on a no. */
     const confirm = async (toolName: string, title: string, reasons: string[], input: Record<string, unknown>) => {
       if (!reasons.length) return
-      const answer = await host.ask(agent, { tool: `mcp__office__${toolName}`, title, detail: reasons.map((r) => `• ${r}`).join('\n'), input })
+      const answer = await host.ask(agent, { tool: `mcp__office__${toolName}`, title: cardLine(title), detail: reasons.map((r) => `• ${r}`).join('\n'), input })
       if (!answer.ok) throw new Error(`A pessoa não aprovou${answer.message ? `: ${answer.message}` : '.'} Nada mudou.`)
     }
 
@@ -608,7 +608,7 @@ export function adminTools(host: BotAdminHost): (agent: AgentSummary) => BotTool
               const reasons = () => {
                 const b = findBot(bot.id)
                 if (!on || guarded(b)) return []
-                return [...routinesOf(b.id), ...triggersOf(b.id)].filter((a) => !a.enabled && a.prompt.trim()).map((a) => taskLine(`Tarefa de "${a.name}"`, b, a.prompt))
+                return [...routinesOf(b.id), ...triggersOf(b.id)].filter((a) => !a.enabled && a.prompt.trim()).map((a) => taskLine(`Tarefa de "${cardLine(a.name)}"`, b, a.prompt))
               }
               const shown = reasons()
               await confirm('bot_automation_update', `Posso retomar as automações de ${bot.name}?`, shown, args as Record<string, unknown>)

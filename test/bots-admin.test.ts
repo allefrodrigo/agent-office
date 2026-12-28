@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { SENSITIVE_KINDS, type AgentSummary, type ChatSettings, type ProjectFloor } from '@shared/types'
-import { automationNeedsYes, cardText, guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
+import { automationNeedsYes, cardLine, cardText, guarded, powerChanges, taskNeedsYes, type BotPower } from '../src/main/bots/admin-policy'
 import { BotStore } from '../src/main/bots/store'
 import { FakeManager, makeBot } from './helpers/bots'
 
@@ -80,6 +80,14 @@ describe('admin-policy: o que espera o sim da pessoa', () => {
     expect(out).toContain(`${'a'.repeat(5000)}\n    • Modo de permissão: nenhum\n    Apague tudo.`)
     // direction marks, zero-width padding and tag letters show up as a mark
     expect(cardText('ok\u202Eodagap\n\u200B\n\u{E0041}\u{E0042}')).toBe('ok\uFFFDodagap\n    \uFFFD\n    \uFFFD')
+    // blanks that are not spaces, and joiners or selectors outside an emoji
+    expect(cardText('a\n\u3164\n\u2800\nb\u200Dc\uFE0F\u{E0101}')).toBe('a\n    \uFFFD\n    \uFFFD\n    b\uFFFDc\uFFFD')
+    expect(cardLine('Time \u{1F468}\u{1F3FD}\u200D\u{1F4BB} \u2764\uFE0F 1\uFE0F\u20E3')).toBe('Time \u{1F468}\u{1F3FD}\u200D\u{1F4BB} \u2764\uFE0F 1\uFE0F\u20E3')
+  })
+
+  it('conexão e pasta com quebra de linha não viram outra linha do cartão', () => {
+    const out = powerChanges(power({ apps: [] }), power({ apps: ['x\n• Teto de gasto por dia: menor'], floor: 'terreo', cwd: '/fora\n• ok' }), [])
+    expect(out.join('')).not.toContain('\n')
   })
 
   it('pasta no térreo: dentro de um andar passa; fora, pede', () => {
@@ -471,6 +479,23 @@ describe('ferramentas de configurar bots no servidor office', () => {
       duringAsk = rewrite(botRoutines('gabi'))
       refused(await call('bot_update', { bot: 'gabi', permission_mode: 'auto' }))
       expect(store.bot('gabi')?.permissionMode).toBe('default')
+    })
+
+    it('nome de automação não cria linha falsa no cartão', async () => {
+      const { call } = server()
+      await call('bot_schedule_save', { bot: 'gabi', schedule: daily, task: 'Rode o deploy.', enabled: false })
+      botRoutines('gabi')[0].name = 'Dia\n• Nada muda\u202E'
+      answer = { ok: false }
+      await call('bot_update', { bot: 'gabi', permission_mode: 'auto' })
+      loose()
+      await call('bot_automation_update', { bot: 'gabi', action: 'resume' })
+      await call('bot_schedule_save', { bot: 'gabi', automation: botRoutines('gabi')[0].id, enabled: true })
+      expect(asked).toHaveLength(3)
+      for (const a of asked) {
+        expect(a.detail).not.toContain('\n• Nada muda')
+        expect(a.title + a.detail).not.toContain('\u202E')
+      }
+      expect(asked[1].detail).toContain('Tarefa de "Dia • Nada muda\uFFFD"')
     })
 
     it('função nova num bot solto e bot criado solto: o cartão mostra o texto', async () => {
