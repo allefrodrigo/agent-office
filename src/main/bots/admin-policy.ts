@@ -44,6 +44,23 @@ export function within(child: string, folder: string): boolean {
   return c === f || c.startsWith(f.endsWith(sep) ? f : f + sep)
 }
 
+/** From this many letters on, the card says how long the text is: there is more below the fold. */
+const LONG_TEXT = 300
+
+/**
+ * A role or a task for the approval card, whole: what the yes lets run must be readable there. Blank
+ * lines go and the other lines are indented, so a text cannot push its end out of sight nor pass for
+ * another line of the card. Characters that do not show (or flip the text's direction) become "\uFFFD".
+ */
+export function cardText(text: string): string {
+  const lines = text
+    .split(/[\r\n\u2028\u2029]+/)
+    .map((l) => l.replace(/\s+/g, ' ').replace(/\u200D/g, '').replace(/[\p{Cc}\p{Cf}]+/gu, '\uFFFD').trim())
+    .filter(Boolean)
+  const size = text.trim().length
+  return `${size > LONG_TEXT ? `[leia até o fim: ${size.toLocaleString('pt-BR')} letras] ` : ''}${lines.join('\n    ')}`
+}
+
 const usd = (n: number) => (n > 0 ? `US$ ${n.toFixed(2).replace('.', ',')}` : 'sem teto')
 const kinds = (list: SensitiveKind[]) => list.map((k) => SENSITIVE_LABEL[k]).join(', ')
 
@@ -51,7 +68,7 @@ const kinds = (list: SensitiveKind[]) => list.map((k) => SENSITIVE_LABEL[k]).joi
  * Why a change from `before` to `after` needs the player's yes, one line per reason (empty: the
  * agent may do it alone). More power: a mode that asks less, a sensitive kind no longer held,
  * more connections, no worktree, a folder outside the office's floors, other accounts, a higher
- * daily cap. A new job (role) for a bot that does not ask for everything also waits.
+ * daily cap. A new job (role) for a bot that does not ask for everything also waits, and is shown whole.
  * `safeFolders`: the floors' folders and the agent's own, where a bot may work without a yes.
  */
 export function powerChanges(before: BotPower, after: BotPower, safeFolders: readonly string[]): string[] {
@@ -81,7 +98,7 @@ export function powerChanges(before: BotPower, after: BotPower, safeFolders: rea
     out.push(`Teto de gasto por dia: ${usd(before.dailyBudgetUsd)} → ${usd(after.dailyBudgetUsd)}`)
   }
   if (after.role !== before.role && !guarded(after)) {
-    out.push(`Função nova para um bot em "${MODE_LABEL[after.permissionMode]}"${after.askBefore.length < SENSITIVE_KINDS.length ? ' que não pede antes de tudo' : ''}`)
+    out.push(`Função nova para um bot em "${MODE_LABEL[after.permissionMode]}"${after.askBefore.length < SENSITIVE_KINDS.length ? ' que não pede antes de tudo' : ''}: ${cardText(after.role)}`)
   }
   return out
 }
