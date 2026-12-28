@@ -222,6 +222,14 @@ const api: OfficeAPI = {
   crmHandOff: (customerId, toPlayer) => ipcRenderer.invoke('office:crmHandOff', customerId, toPlayer),
   crmCheckPhone: (customerId) => ipcRenderer.invoke('office:crmCheckPhone', customerId),
   crmStopAll: (on) => ipcRenderer.invoke('office:crmStopAll', on),
+  computerFeed: (id, cursor) => ipcRenderer.invoke('office:computerFeed', id, cursor),
+  computerImage: (id, key) => ipcRenderer.invoke('office:computerImage', id, key),
+  computerDir: (id, path) => ipcRenderer.invoke('office:computerDir', id, path),
+  computerFile: (id, path) => ipcRenderer.invoke('office:computerFile', id, path),
+  computerChanges: (id) => ipcRenderer.invoke('office:computerChanges', id),
+  computerDiff: (id, path) => ipcRenderer.invoke('office:computerDiff', id, path),
+  computerMedia: (id) => ipcRenderer.invoke('office:computerMedia', id),
+  computerReveal: (id, path, where) => ipcRenderer.invoke('office:computerReveal', id, path, where),
   onEvent: (cb) => {
     const listener = (_e: unknown, ev: OfficeEvent) => cb(ev)
     ipcRenderer.on('office:event', listener)

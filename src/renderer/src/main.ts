@@ -24,6 +24,7 @@ import { openAbout } from './ui/about'
 import { openBackstage, refreshBackstage } from './ui/backstage'
 import { isSafe, sizeText } from './ui/backstage/worktrees'
 import { openCoffee } from './ui/coffee'
+import { Computer } from './ui/computer'
 import { mountQuitBanner } from './ui/quit'
 import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings } from './ui/modals'
 import { osText } from './ui/os-text'
@@ -261,6 +262,7 @@ async function boot(): Promise<void> {
       if (!helper && (items.permissions.length || items.results.length)) openItem(id)
       panel.open(id, helper ?? null)
     },
+    onMonitor: (id) => openComputer(id),
     onNear: (id) => {
       if (nearId && nearId !== id) {
         for (const p of state.itemsFor(nearId).permissions) dismissed.delete(p.id)
@@ -357,10 +359,27 @@ async function boot(): Promise<void> {
       }),
   }, radio)
 
+  // The agent's computer: from its monitor, "Ver a tela" on its name or on the panel, or O by its desk.
+  const computer = new Computer(ui, state, {
+    toast,
+    talk: (id) => {
+      if (panel.isOpen && panel.showing === id) return panel.close()
+      void panel.open(id).then(() => panel.focusInput())
+    },
+    openItem: (agentId, itemId) => openItem(agentId, itemId),
+  })
+  function openComputer(id: string): void {
+    panel.close()
+    // a card left open waits in the inbox
+    if (dialog.isOpen) dialog.close()
+    computer.open(id, game.monitorRect(id))
+  }
+
   radio.attach({ corners: () => game.tvCorners(), setOn: (on) => game.setTvOn(on) })
 
   const panel = new AgentPanel(ui, state, {
     goTo: (id) => game.goToAgent(id),
+    seeScreen: (id) => openComputer(id),
     closeTerminal: (id) => void closeTerminal(id),
     openItem: (agentId, itemId, read) => openItem(agentId, itemId, read),
     toast,
@@ -412,7 +431,7 @@ async function boot(): Promise<void> {
 
   const github = () => openGithub(ui, { toast, project: game.currentProject })
 
-  // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox.
+  // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox; O the computer of the agent beside you.
   window.addEventListener('keydown', (e) => {
     const a = document.activeElement
     if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement) return
@@ -427,6 +446,11 @@ async function boot(): Promise<void> {
     if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) void window.office.petEnter()
     if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) github()
     if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) hud.toggleInbox()
+    if (e.key.toLowerCase() === 'o' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
+      const id = game.deskNear ?? panel.showing
+      if (id) openComputer(id)
+      else toast('Chegue perto de um agente na mesa dele, ou clique no monitor, para ver a tela.')
+    }
     if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
       e.preventDefault()
       void newAgent()
@@ -686,6 +710,7 @@ async function boot(): Promise<void> {
       __panel: panel,
       __dialog: dialog,
       __board: board,
+      __computer: computer,
       __tour: tour,
       // RN-17: AGENT_OFFICE_EVAL="__setMeetingLive({ floor: 'terreo', startedAt: Date.now() - 754000 })"
       __setMeetingLive: setMeetingLive,

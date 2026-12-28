@@ -104,6 +104,8 @@ export interface Member {
 export interface GameHooks {
   /** Player clicked an agent (avatar or tag); `helperId` when it was one of its subagents, to open that one's log. */
   onAgentClick(agentId: string, helperId?: string): void
+  /** Player clicked the monitor of an agent's desk, or "Ver a tela" on its name: open its computer. */
+  onMonitor(agentId: string): void
   /** Player is standing next to an agent that came to deliver something. */
   onNear(agentId: string | null): void
   /** Player clicked the skull in the boss office: pick an agent to dismiss. */

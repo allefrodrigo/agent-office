@@ -59,6 +59,7 @@ import { BotTriggers } from './bots/triggers'
 import { registerBotAutomationsIpc } from './ipc/bots-automations'
 import { ChannelService, runnerHost } from './bots/channels'
 import { makeRouter } from './bots/router'
+import { registerComputerIpc } from './ipc/computer'
 import { channelTools } from './bots/mcp-channels'
 import { adminTools } from './bots/mcp-admin'
 import { botsApi } from './bots/api'
@@ -672,6 +673,7 @@ app.whenReady().then(async () => {
   registerAgentsIpc(ipc)
   registerWorktreesIpc(ipc)
   registerSessionsIpc(ipc)
+  registerComputerIpc(ipc)
   registerSettingsIpc(ipc)
   registerTicketsIpc(ipc)
   registerSquadsIpc(ipc)

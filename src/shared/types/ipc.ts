@@ -10,6 +10,7 @@ import type { AppInfo, BridgeStatus, CaffeineMode, QuitWait, Settings, UpdateIns
 import type { SquadInfo } from './squads'
 import type { MacJob, Routine, RoutineDraft } from './routines'
 import type { ClaudeStats } from './stats'
+import type { ComputerEntry, ComputerFeed, ComputerFile } from './computer'
 import type { CodexUsage, CreativeJob, CreativeJobResult, CreativeStatus, ElevenVoice, Flow } from '../creative'
 import type { FlowTab, LibraryItem } from '../creative-library'
 import type { BrandKit, RefItem } from '../social'
@@ -666,6 +667,23 @@ export interface OfficeAPI {
   crmCheckPhone(customerId: string): Promise<Customer>
   /** "Parar tudo" (true) cancels the queue and blocks every send until it is turned off (false). */
   crmStopAll(on: boolean): Promise<CrmSettings>
+  // ---------- Computador do agente ----------
+  /** What the agent did on its computer since `cursor` (everything without one). Asked every second while the screen is open. */
+  computerFeed(agentId: string, cursor?: string): Promise<ComputerFeed>
+  /** A picture of the feed (ComputerImage.key) as a data: URL; null when it is gone. */
+  computerImage(agentId: string, key: string): Promise<string | null>
+  /** A folder of the agent's project (its root when missing), folders first. */
+  computerDir(agentId: string, path?: string): Promise<ComputerEntry[]>
+  /** A file inside the agent's folder, or one its session used. */
+  computerFile(agentId: string, path: string): Promise<ComputerFile>
+  /** Files changed since the agent's branch began (or since the last commit), newest first. */
+  computerChanges(agentId: string): Promise<ComputerEntry[]>
+  /** Unified diff of one of them; '' when it did not change. */
+  computerDiff(agentId: string, path: string): Promise<string>
+  /** Pictures, videos and audio the agent made, read or named, newest first. */
+  computerMedia(agentId: string): Promise<ComputerEntry[]>
+  /** On the player's own computer: the file in its folder, or in Cursor/VS Code (false when neither is installed). */
+  computerReveal(agentId: string, path: string, where: 'folder' | 'editor'): Promise<boolean>
   onEvent(cb: (e: OfficeEvent) => void): () => void
 }
 

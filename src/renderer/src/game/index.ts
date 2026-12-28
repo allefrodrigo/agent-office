@@ -110,6 +110,7 @@ export class Game extends GameInput {
     if (this.recheck <= 0) {
       this.recheck = 0.4
       this.checkVisitors()
+      this.checkDesks()
       for (const actor of this.actors.values()) {
         if (actor.chatUntil && this.time >= actor.chatUntil) {
           actor.chatUntil = 0

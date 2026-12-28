@@ -1,10 +1,10 @@
 import * as THREE from 'three'
 import * as L from '../world/layout'
-import { GameMeetings } from './meetings'
+import { GameComputers } from './computers'
 import { SKULL_HOME, type Point } from './types'
 
 /** Camera and input: keys, drag to pan, wheel to zoom, clicks and the hover outline. */
-export abstract class GameInput extends GameMeetings {
+export abstract class GameInput extends GameComputers {
   // ---------- input ----------
 
   protected bindInput(el: HTMLElement): void {
@@ -53,7 +53,10 @@ export abstract class GameInput extends GameMeetings {
       if (!d || d.moved || d.button !== 0) return
       this.click(e.clientX, e.clientY)
     })
-    el.addEventListener('pointerleave', () => (this.hover.visible = false))
+    el.addEventListener('pointerleave', () => {
+      this.hover.visible = false
+      this.hoverMonitor(null)
+    })
     el.addEventListener(
       'wheel',
       (e) => {
@@ -112,6 +115,11 @@ export abstract class GameInput extends GameMeetings {
       this.hooks.onAgentClick(hit.id, hit.helper)
       return
     }
+    const desk = this.monitorAt(x, y)
+    if (desk) {
+      this.hooks.onMonitor(desk)
+      return
+    }
     const p = this.engine.pickFloor(x, y)
     if (!p) return
     const tile: [number, number] = [Math.floor(p.x), Math.floor(p.z)]
@@ -154,9 +162,12 @@ export abstract class GameInput extends GameMeetings {
   protected updateHover(x: number, y: number): void {
     const p = this.engine.pickFloor(x, y)
     const grid = this.floorOf(this.player.floor).grid
-    if (!p || !grid.inside(Math.floor(p.x), Math.floor(p.z)) || this.agentAt(x, y)) {
+    const agent = this.agentAt(x, y)
+    const desk = agent ? null : this.monitorAt(x, y)
+    this.hoverMonitor(desk)
+    if (!p || agent || desk || !grid.inside(Math.floor(p.x), Math.floor(p.z))) {
       this.hover.visible = false
-      document.body.style.cursor = this.agentAt(x, y) ? 'pointer' : ''
+      document.body.style.cursor = agent || desk ? 'pointer' : ''
       return
     }
     if (this.onTv(x, y) || this.onSkull(x, y) || this.onRoutinesBoard(x, y) || this.onCoffee(x, y)) {

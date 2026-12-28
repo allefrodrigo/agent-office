@@ -16,6 +16,10 @@ export class Tag {
   private botEl: HTMLButtonElement | null = null
   private botKey = ''
   private onBot: (() => void) | null = null
+  /** "Ver a tela", made the first time you come near the agent's desk. */
+  private screenEl: HTMLButtonElement | null = null
+  /** "Ver a tela" is showing: this tag goes over the others, your own name included. */
+  inFront = false
   private bubbleText = ''
   private bubbleKind: BubbleKind | null = null
   hidden = false
@@ -104,6 +108,24 @@ export class Tag {
     this.botEl.style.setProperty('--bot', bot.color)
   }
 
+  /** "Ver a tela" under the name, while you are by the agent's desk or over its monitor. */
+  setScreen(on: boolean, onClick?: () => void): void {
+    this.inFront = on
+    if (!this.screenEl) {
+      if (!on || !onClick) return
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'tag-screen'
+      const key = document.createElement('kbd')
+      key.textContent = 'O'
+      b.append('Ver a tela', key)
+      b.addEventListener('click', onClick)
+      this.el.append(b)
+      this.screenEl = b
+    }
+    this.screenEl.classList.toggle('hidden', !on)
+  }
+
   setDot(status: string): void {
     const cls = `dot dot-${status}`
     if (this.dotEl.className !== cls) this.dotEl.className = cls
@@ -175,7 +197,7 @@ export class Overlays {
       t.anchor.getWorldPosition(this.tmp)
       const p = this.engine.project(this.tmp)
       t.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`
-      t.el.style.zIndex = String(1000 + p.y)
+      t.el.style.zIndex = String((t.inFront ? 10_000 : 1000) + p.y)
       t.el.style.display = t.hidden ? 'none' : ''
     }
   }

@@ -20,6 +20,7 @@ export function openShortcuts(root: HTMLElement, platform: string, opts: { tour?
         ['I', 'Caixa de entrada: pedidos e resultados esperando você'],
         ['G', 'Sala de reunião do andar em que você está'],
         ['C', 'Chat dos bots: as conversas com os seus bots'],
+        ['O', 'Olhar a tela do agente ao seu lado (ou clique no monitor dele)'],
         // Sala de CRM (CR-04): a tecla só existe com "CRM (prévia)" ligado em Configurações
         ...(opts.crm ? [['V', 'Sala de CRM: clientes, negócios e pagamentos'] as [string, string]] : []),
         ['L','Apagar ou acender as luzes (modo noturno)'],
@@ -43,6 +44,13 @@ export function openShortcuts(root: HTMLElement, platform: string, opts: { tour?
         ['Esc', 'Com o agente trabalhando: interromper (pede confirmação)'],
         ['Esc', 'Com o agente parado, no campo de mensagem: ir para o cartão aberto; fora dele: fechar o painel'],
         [`${mod}F`, 'Buscar no log (Enter e ↓ próxima, ↑ anterior)'],
+      ],
+    ],
+    [
+      'Tela do agente',
+      [
+        ['← →', 'Na janela Imagens: a anterior e a próxima'],
+        ['Esc', 'Fechar a imagem aberta; depois, voltar ao escritório'],
       ],
     ],
     [

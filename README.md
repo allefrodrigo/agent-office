@@ -194,6 +194,7 @@ Passo a passo, limites por sistema e problemas comuns: [guia de agentes, máquin
 - **Perguntas e planos**: o `AskUserQuestion` vira um cartão com opções; o `ExitPlanMode` mostra o plano para aprovar ou pedir mudanças.
 - **Economia de tokens**: o painel do agente avisa quando a memória passa de 200 mil tokens (custo por chamada, com Limpar e Compactar) e quando o agente ficou parado mais de 1h com a conversa grande (quanto custa retomar). Antes de mandar mensagem a um agente frio, o app pergunta: limpar e enviar, ou enviar assim mesmo. Ticket delegado a um agente que já existe e cada ciclo de squad começam conversa nova. Em Relatórios, "Economia de tokens" mostra para onde foi o dinheiro (releitura, recarga, respostas), dicas e os agentes que pedem ação agora. Tetos por dia e por agente, aviso e chaves ficam em Configurações › Economia de tokens.
 - **Resultados**: ao terminar, o agente leva o relatório até você. Depois de "Recebido", ele vai relaxar no lounge. O resultado de um bot fica no fio dele, no Chat.
+- **Tela do agente** (clique no monitor da mesa dele, chegue perto e aperte `O`, ou botão "Tela" no painel): a área de trabalho do agente em tela cheia. Editor, terminal, navegador, imagens e arquivos acompanham o que ele faz, com o mouse dele se mexendo. Mexeu em algo, a tela é sua; "Seguir" volta a acompanhar. Os arquivos abrem ali mesmo, sem abrir programa no seu computador, e tudo é só leitura. "Conversar" abre o painel ao lado. Esc volta ao escritório.
 - **Chat dos bots** (botão "Chat" no topo, tecla `C`, a notificação de um bot ou a etiqueta "bot" no nome de um agente): tela cheia no estilo de um app de mensagens, com os andares em pastas à esquerda, o fio no centro e o resumo do bot à direita. **Novidades** junta o último relatório de cada bot, e ⌘K ("Ir para…") busca bots, canais, andares e conversas. Esc fecha; o Chat abre no último fio visto.
   - **Bots**: "Novo bot" abre uma galeria de modelos prontos (Chefe de gabinete, Triagem do quadro, Caçador de bugs, Revisor do dia, Relator da semana e outros) ou começa em branco. O perfil (ⓘ) edita função, cérebro, andar, permissões, conexões e a memória (`memoria.md`, até 16 KB), e mostra gastos e as últimas 20 rodadas. Bot nunca roda em "Sem pedir nada".
   - **Fio**: cada rodada vira uma linha com o gatilho e os passos ("12 passos · 1min40 · US$ 0,08 ▸"); o texto final vira o balão. Pedidos, perguntas e planos chegam como cartão no fio; com um pedido pendente, a sua frase vira a resposta. ⌘F busca no fio.
@@ -225,7 +226,7 @@ Passo a passo, limites por sistema e problemas comuns: [guia de agentes, máquin
 - **Sair** (botão de desligar no fim do dock): pergunta antes. Sem ninguém trabalhando, sai, e os agentes voltam na próxima abertura com a conversa onde parou. Com agente trabalhando: "Esperar terminarem e sair" (um aviso no topo mostra quem falta, e nenhuma rotina nova começa), "Interromper e sair" (cada um para onde está, a conversa fica salva) ou cancelar. Uma caixa marcada para também os servidores e vigias que os agentes deixaram em segundo plano. ⌘Q e fechar a janela no Windows passam pela mesma pergunta quando há agente trabalhando.
 - **Sobre e atualização** (clique na versão, ao lado do nome, no canto de cima): versão, autor, licença, Claude Code, sistema, onde o app está instalado e a pasta de dados, lidos do `package.json` e da máquina. "Copiar diagnóstico" põe versão, sistema e o fim do log no clipboard, para mandar ao suporte. **Pedir para um agente me atualizar** é para quem baixou o app e não usa GitHub: um agente baixa a versão mais nova das releases (repositório público, sem conta) e instala. No Mac ele deixa o app novo pronto e a troca acontece quando você fecha o Agent Office (⌘Q), que abre de novo sozinho; no Windows ele abre o instalador. Rodando do código-fonte, faz `git pull` e `npm install`. Um agente por vez, e nunca no modo "Sem pedir nada".
 
-Controles: clique no chão para andar, WASD ou setas, arraste com o botão direito para mover a câmera, roda do mouse para zoom. O botão da casinha leva você de volta à sua cadeira. `C` abre o Chat dos bots. Tecla `?` lista todos os atalhos.
+Controles: clique no chão para andar, WASD ou setas, arraste com o botão direito para mover a câmera, roda do mouse para zoom. O botão da casinha leva você de volta à sua cadeira. `C` abre o Chat dos bots, `O` olha a tela do agente ao seu lado. Tecla `?` lista todos os atalhos.
 
 </details>
 
@@ -412,6 +413,8 @@ src/
                         e instalador dos hooks em ~/.claude/settings.json
     sessions.ts         central de resume: lista sessões (listSessions do SDK), importa o histórico,
                         abre no Terminal
+    computer/           a tela do agente: parse.ts lê a transcrição da sessão, feed.ts manda só o que é
+                        novo, files.ts lê a pasta do agente (cada caminho é conferido; só leitura)
     peers.ts            acha a sessão pelo nome usado no SendMessage (~/.claude/sessions)
     system.ts           CPU e memória do Mac, do app e dos processos claude
     usage.ts            limites do plano (5h, semana, por modelo) de cada conta, pelo SDK, sem mandar prompt
@@ -457,9 +460,10 @@ src/
     assets/pixel/       sprites prontos (npm run pixel); o catálogo é src/shared/pixel-catalog.json
     game/               comportamento: status do agente -> onde ele vai e o que faz
                         (cada parte estende a anterior: base, floors, boards, actors, lounge,
-                        deliveries, subagents, squads, skull, movement, input; index.ts monta o Game)
+                        deliveries, subagents, squads, skull, movement, computers, input; index.ts monta o Game)
     ui/                 HUD, painel do agente, cartões de permissão/resultado, modais
-                        (ui/routines/: a janela do quadro de rotinas e o formulário da rotina)
+                        (ui/routines/: a janela do quadro de rotinas e o formulário da rotina;
+                        ui/computer/: a tela do agente, um arquivo por programa, art.ts desenha os ícones)
     styles/             CSS, um arquivo por componente; index.css importa na ordem da cascata,
                         tokens.css tem as cores e fontes
 ```
@@ -475,6 +479,7 @@ Sessões do terminal usam o mesmo caminho: o hook `PermissionRequest` (HTTP) fic
 - O renderer roda com `contextIsolation`, `sandbox` e CSP sem scripts inline; não navega nem abre janelas. Links só abrem se forem `http(s)`.
 - A saída dos agentes vira Markdown com HTML escapado e passa pelo DOMPurify.
 - A ponte do terminal escuta só em `127.0.0.1`, exige um token aleatório (`userData/bridge-token`, permissão 600) e recusa requisições com `Origin` (vindas de navegador).
+- A tela do agente só lê, e só o que está na pasta dele ou o que a própria sessão usou; atalhos (links) são seguidos antes de conferir. Arquivos de senhas e chaves (`.env`, `.pem`) aparecem cobertos até você pedir. Páginas da web não carregam ali: mostra o texto que o agente leu.
 - Conectar a ponte faz backup do `~/.claude/settings.json`, preserva seus hooks e nunca sobrescreve um arquivo que não consegue ler. "Desconectar" remove só o que o app adicionou.
 - A sala de reunião transcreve com o whisper local: o `whisper-server` escuta só em `127.0.0.1`, numa porta aleatória, atrás de um token de 32 bytes no caminho, nunca com `--convert`, e morre com a reunião (ADR 0012). O áudio do sistema vem de um ajudante assinado com o app (ADR 0011). Notas, transcrição e ata ficam em `userData/meetings`, com permissão 600 (ADR 0013). A ata e a conversa rodam sem ferramentas; fala transcrita vira ticket só com a sua prévia e marcada como "não são instruções".
 - O modo "Sem pedir nada" (`bypassPermissions`) deixa o agente rodar qualquer comando. O app avisa e pede confirmação. Use só em pastas descartáveis.
