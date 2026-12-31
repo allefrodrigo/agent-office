@@ -226,7 +226,7 @@ export function cleanAccounts(raw: unknown, current: Account[]): Account[] {
 }
 
 /** Raster logos only (no SVG: it can carry scripts), small enough for office.json. */
-const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
+export const LOGO_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/
 export const MAX_LOGO_CHARS = 400_000
 
 function cleanBrand(p: Record<string, unknown>): Pick<ProjectFloor, 'logo' | 'brandColor' | 'uniform'> {

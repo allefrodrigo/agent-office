@@ -87,8 +87,9 @@ const HANG_MS = 10_000
 /**
  * A crashed page reloads by itself; a page frozen for 10 s is crashed on purpose
  * and then reloads. More than 3 crashes in a minute stops the loop and asks.
+ * `crashed` runs before each reload.
  */
-export function guardWindow(w: BrowserWindow, load: (w: BrowserWindow) => void): void {
+export function guardWindow(w: BrowserWindow, load: (w: BrowserWindow) => void, crashed?: () => void): void {
   const crashes: number[] = []
   let hang: NodeJS.Timeout | null = null
   const clearHang = () => {
@@ -100,6 +101,7 @@ export function guardWindow(w: BrowserWindow, load: (w: BrowserWindow) => void):
     clearHang()
     log.error(`Processo da janela caiu: ${details.reason} (código ${details.exitCode})`)
     if (details.reason === 'clean-exit' || w.isDestroyed()) return
+    crashed?.()
     const now = Date.now()
     crashes.push(now)
     while (crashes.length && now - crashes[0] > CRASH_WINDOW_MS) crashes.shift()

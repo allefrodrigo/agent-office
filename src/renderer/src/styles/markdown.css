@@ -96,3 +96,8 @@
   border-left: 3px solid var(--line-strong);
   color: var(--muted);
 }
+
+/* Text the renderer could not take (see renderMarkdown): shown as it came. */
+.md-plain {
+  white-space: pre-wrap;
+}

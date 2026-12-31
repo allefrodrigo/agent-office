@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { isPeerId } from '@shared/remote'
 import type { AgentSummary } from '@shared/types'
 import { deskMonitors } from '../world/desk-setups'
 import { GameMeetings } from './meetings'
@@ -67,7 +68,8 @@ export abstract class GameComputers extends GameMeetings {
     let near: string | null = null
     let best = REACH
     for (const actor of this.actors.values()) {
-      if (actor.avatar.floor !== this.player.floor || !this.atDesk(actor.id)) continue
+      // The screen of an agent on a paired computer stays there: only what its office lets out gets here.
+      if (actor.avatar.floor !== this.player.floor || isPeerId(actor.id) || !this.atDesk(actor.id)) continue
       const d = Math.hypot(actor.avatar.position.x - p.x, actor.avatar.position.z - p.z)
       if (d >= best) continue
       best = d

@@ -1,4 +1,5 @@
 import type { AgentSummary } from '@shared/types'
+import { farBubble, isPeerId } from '@shared/remote'
 import * as L from '../world/layout'
 import type { BubbleKind } from '../world/overlays'
 import { GameLounge } from './lounge'
@@ -8,7 +9,7 @@ import { tileOf, type Actor } from './types'
 export abstract class GameDeliveries extends GameLounge {
   /** Visits: project agents take the elevator to wherever the player is; the ground floor's go to the boss office. */
   protected goBoss(actor: Actor, instant: boolean): void {
-    const a = this.state.agents.get(actor.id)
+    const a = this.state.person(actor.id)
     const floor = a && this.homeFloor(a) > 0 ? this.player.floor : 0
     this.travel(actor, floor, instant, () => {
       const spot = this.pickVisitSpot(actor)
@@ -16,7 +17,7 @@ export abstract class GameDeliveries extends GameLounge {
       const done = () => {
         actor.arrived = true
         actor.waveUntil = this.time + 1.6
-        const now = this.state.agents.get(actor.id)
+        const now = this.state.person(actor.id)
         if (now) this.pose(actor, now)
       }
       if (instant) {
@@ -31,6 +32,7 @@ export abstract class GameDeliveries extends GameLounge {
       actor.tag.setBubble(actor.shout, actor.shoutKind)
       return
     }
+    if (isPeerId(a.id)) return actor.tag.setBubble(...farBubble(a, this.state.farItems(a.id)))
     const items = this.state.itemsFor(a.id)
     let text: string | null = null
     let kind: BubbleKind = 'work'
@@ -44,7 +46,7 @@ export abstract class GameDeliveries extends GameLounge {
     } else if (a.status === 'working' || a.status === 'starting') {
       text = a.activity
     } else if (a.status === 'waiting') {
-      text = actor.goal === 'meeting' ? '! Espero sua reunião acabar' : '! Indo até você'
+      text = actor.goal !== 'meeting' ? '! Indo até você' : this.currentFar ? '! Espero você voltar' : '! Espero sua reunião acabar'
       kind = 'wait'
     }
     actor.tag.setBubble(text, kind)
@@ -104,7 +106,7 @@ export abstract class GameDeliveries extends GameLounge {
       if (actor.goal !== 'boss' || !actor.arrived || actor.avatar.isWalking || actor.down || actor.riding) continue
       if (actor.avatar.floor !== this.player.floor) {
         // Project agents follow the player to the other floor; agents of the ground floor wait in the boss office.
-        const a = this.state.agents.get(actor.id)
+        const a = this.state.person(actor.id)
         if (a && this.homeFloor(a) > 0 && !this.player.isWalking) {
           actor.arrived = false
           actor.trip++
@@ -121,7 +123,7 @@ export abstract class GameDeliveries extends GameLounge {
         actor.spot = spot
         this.route(actor.avatar, spot, null, () => {
           actor.arrived = true
-          const a = this.state.agents.get(actor.id)
+          const a = this.state.person(actor.id)
           if (a) this.pose(actor, a)
         })
         continue
@@ -136,11 +138,11 @@ export abstract class GameDeliveries extends GameLounge {
       const prev = this.nearId ? this.actors.get(this.nearId) : null
       this.nearId = id
       if (prev) {
-        const a = this.state.agents.get(prev.id)
+        const a = this.state.person(prev.id)
         if (a) this.pose(prev, a)
       }
       if (near) {
-        const a = this.state.agents.get(near.id)
+        const a = this.state.person(near.id)
         if (a) this.pose(near, a)
         if (!this.player.isWalking) this.player.faceTowards(near.avatar.position.x, near.avatar.position.z)
       }

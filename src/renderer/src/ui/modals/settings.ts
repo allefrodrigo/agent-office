@@ -3,6 +3,7 @@ import type { OfficePermissionMode, ProjectFloor } from '@shared/types'
 import type { State } from '../../state'
 import { DEFAULT_VIDEO, QUALITY_LABELS, QUALITY_PRESETS, qualityOf, type FpsLimit, type Quality, type VideoSettings } from '@shared/video'
 import { openAccounts } from '../accounts'
+import { openComputers } from '../computers'
 import { dataSection } from '../data'
 import { h, icon } from '../dom'
 import { updateSettingsBox } from '../updates'
@@ -195,6 +196,13 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
           `${s.accounts.length === 1 ? 'Uma conta' : `${s.accounts.length} contas`}. Adicione outras para separar projetos ou revezar quando uma bater o limite de 5h.`,
         ),
         h('div', { class: 'bridge-row' }, h('button', { class: 'btn', type: 'button', onclick: () => openAccounts(root, state, toast) }, 'Gerenciar contas')),
+      ),
+      h(
+        'div',
+        { class: 'bridge-box' },
+        h('div', { class: 'bridge-title' }, icon('laptop', 16), 'Computadores'),
+        h('div', { class: 'field-hint' }, 'Veja daqui os andares e os agentes do Agent Office de outro computador seu, pelo Tailscale.'),
+        h('div', { class: 'bridge-row' }, h('button', { class: 'btn', type: 'button', onclick: () => openComputers(root, state, toast) }, state.remote.peers.length ? 'Gerenciar computadores' : 'Parear um computador')),
       ),
       h(
         'div',

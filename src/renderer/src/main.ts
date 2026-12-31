@@ -26,6 +26,10 @@ import { isSafe, sizeText } from './ui/backstage/worktrees'
 import { openCoffee } from './ui/coffee'
 import { Computer } from './ui/computer'
 import { mountQuitBanner } from './ui/quit'
+import { openComputers } from './ui/computers'
+import { openFarAgent } from './ui/computers/agent'
+import { mountRemoteRibbon } from './ui/computers/ribbon'
+import { isPeerId } from '@shared/remote'
 import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings } from './ui/modals'
 import { osText } from './ui/os-text'
 import { openStudio } from './ui/studio'
@@ -150,6 +154,8 @@ async function boot(): Promise<void> {
    * dialog. On a project floor the folder is the project's.
    */
   const newAgent = async (tab?: 'summon') => {
+    const far = game.currentFar
+    if (far) return toast(`Este andar é de ${far.peer!.name}. Por enquanto, daqui você só vê.`)
     const project = game.currentProject
     const choice = await openNewAgent(ui, state, project, { toast, tab, hireSquad: project ? () => hireSquad(project) : undefined })
     if (choice?.kind !== 'summon') return
@@ -179,7 +185,7 @@ async function boot(): Promise<void> {
   const newFloor = async () => {
     const floor = await openNewFloor(ui, state, toast)
     if (!floor) return
-    game.setProjects(state.settings.projects, state.squads)
+    game.setProjects(state.floors, state.everySquad)
     game.goFloor(state.settings.projects.findIndex((p) => p.id === floor.id) + 1)
     toast(`Andar ${floor.name} pronto. Quem você contratar ou chamar aqui trabalha em ${floor.cwd}.`, 'ok')
   }
@@ -258,6 +264,7 @@ async function boot(): Promise<void> {
 
   const game = new Game(document.getElementById('world')!, document.getElementById('overlay')!, state, {
     onAgentClick: (id, helper) => {
+      if (isPeerId(id)) return openFar(id)
       const items = state.itemsFor(id)
       if (!helper && (items.permissions.length || items.results.length)) openItem(id)
       panel.open(id, helper ?? null)
@@ -283,6 +290,7 @@ async function boot(): Promise<void> {
     onMeeting: (floor) => openMeetingRoom(floor),
     onFloor: (n) => {
       hud.setFloors(game.floors, n)
+      ribbon.floor(game.currentFar)
       syncLaunch()
     },
     onTv: () => void radio.toggle(),
@@ -308,8 +316,15 @@ async function boot(): Promise<void> {
   // a bot renamed, recolored or with a new agent: the chips and diamonds follow (no per-frame work)
   onBotsIndex(() => game.refreshBots())
 
+  /** An agent of a paired computer has a card that only shows. */
+  const openFar = (id: string) => openFarAgent(ui, state, id, (to) => game.focusAgent(to))
+
   const hud = new Hud(ui, state, {
     openAgent: (id) => {
+      if (isPeerId(id)) {
+        game.focusAgent(id)
+        return openFar(id)
+      }
       panel.open(id)
       game.focusAgent(id)
     },
@@ -323,6 +338,7 @@ async function boot(): Promise<void> {
     goFloor: (n) => game.goFloor(n),
     newFloor: () => void newFloor(),
     accounts: () => openAccounts(ui, state, toast),
+    computers: () => openComputers(ui, state, toast),
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),
@@ -390,6 +406,7 @@ async function boot(): Promise<void> {
     chooseAccount: (id, limit) => dialog.chooseAccount(id, limit),
   })
   mountQuitBanner(ui, state, toast)
+  const ribbon = mountRemoteRibbon(ui, state, { goHome: () => game.goHome(), toast })
   // Once per start, after the office settles: copies nobody uses any more are only disk space.
   setTimeout(() => {
     void window.office
@@ -558,7 +575,7 @@ async function boot(): Promise<void> {
 
   state.onChange(() => {
     applyVideo()
-    game.setProjects(state.settings.projects, state.squads)
+    game.setProjects(state.floors, state.everySquad)
     syncLaunch()
     syncCrm()
     hud.render()
@@ -611,6 +628,11 @@ async function boot(): Promise<void> {
       state.backstage = e.processes
       hud.renderInfo()
       return refreshBackstage()
+    }
+    // The floor under your feet goes when its computer does: say why you are back downstairs.
+    if (e.type === 'remote:office' && !e.patch) {
+      const peer = game.currentFar?.peer
+      if (peer?.id === e.peerId) toast(`Os andares de ${peer.name} saíram da tela. Você voltou para o térreo.`)
     }
     const before = e.type === 'ticket:upsert' ? state.tickets.get(e.ticket.id) : undefined
     state.apply(e)
