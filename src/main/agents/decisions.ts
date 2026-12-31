@@ -121,7 +121,8 @@ export abstract class AgentDecisions extends AgentSubagents {
     return request.id
   }
 
-  respond(d: PermissionDecision): void {
+  /** `by` = the paired computer the player answered from; the log says it. */
+  respond(d: PermissionDecision, by?: string): void {
     const p = this.pending.get(d.requestId)
     if (!p) return
     this.pending.delete(d.requestId)
@@ -135,8 +136,8 @@ export abstract class AgentDecisions extends AgentSubagents {
         agent,
         'decision',
         p.request.kind === 'question'
-          ? `Você respondeu: ${answers}`
-          : `${verdict}: ${p.request.title}${d.message ? ` — ${d.message}` : ''}`,
+          ? `Você respondeu${by ? `, por ${by}` : ''}: ${answers}`
+          : `${verdict}${by ? ` por você, em ${by}` : ''}: ${p.request.title}${d.message ? ` — ${d.message}` : ''}`,
       )
       if (!this.hasPending(agent.summary.id)) this.setStatus(agent, 'working', 'Voltando ao trabalho')
     }

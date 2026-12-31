@@ -1,13 +1,15 @@
+import { randomUUID } from 'node:crypto'
 import { connect } from 'node:net'
 import { prefixPatch } from '@shared/remote'
-import type { PeerLink, RemotePatch } from '@shared/types'
+import { FEATURES, type FarCall } from '@shared/remote-calls'
+import type { PeerLink, RemoteLog, RemotePatch, RemotePresence } from '@shared/types'
 import { log } from '../log'
 import { PING_MS, SILENCE_MS } from './host'
 import { hostAuthSchema, hostMessageSchema, pairReplySchema } from './schema'
 import type { PeerRecord, RemoteStore } from './store'
 import { codeKey, codeProof, greet, HANDSHAKE_MS, HOST_LIMIT, prove, proven, sameProof, Wire, WireFault, type Session } from './wire'
 
-/** This office looking at another one. It only reads: nothing here can ask the other side to do anything. */
+/** This office looking at another one, and what the player asks of it. The other side decides what it does. */
 
 const CONNECT_MS = 8_000
 const RETRY_MS = { first: 1_000, max: 60_000 }
@@ -18,9 +20,24 @@ const STEADY_MS = 10_000
  * out at most every 80 ms, so an honest office stays far below; the pool covers a network
  * that held everything back and let it go at once.
  */
-const WORK = { pool: 1_500, perSecond: 25, bytes: 32 * 1024 }
+const WORK = { pool: 1_500, perSecond: 50, bytes: 32 * 1024 }
 /** After this long without the connection, what was on screen is too old to show as current. */
 export const STALE_MS = 20_000
+
+/**
+ * How long the player waits for an answer. A new agent may prepare its isolated copy first, and a
+ * message with files takes the time the network takes.
+ */
+const CALL_MS = { usual: 45_000, slow: 120_000, perByte: 1 / 100 }
+
+interface Call {
+  call: FarCall
+  timer: NodeJS.Timeout
+  /** The run of the app over there that got it; null = never left. */
+  boot: string | null
+  ok(value: unknown): void
+  fail(e: Error): void
+}
 
 type Failure = Exclude<PeerLink, 'off' | 'connecting' | 'online'>
 
@@ -77,6 +94,10 @@ export interface ClientDeps {
   /** An already prefixed patch; null = what was shown is too old, or not ours to see any more. False = it broke a limit. */
   patch(peer: string, patch: RemotePatch | null): boolean
   changed(): void
+  /** Where the player of that office is; null = nowhere this one sees. */
+  met?(peer: string, at: RemotePresence | null): void
+  /** Lines of the log this office follows, with ids as they are over there. */
+  log?(peer: string, news: RemoteLog): void
 }
 
 export class RemoteClient {
@@ -94,6 +115,12 @@ export class RemoteClient {
   private bye: 'closed' | 'denied' | null = null
   private work: number = WORK.pool
   private workAt = Date.now()
+  private features = 1
+  private boot = ''
+  private calls = new Map<string, Call>()
+  /** Said again on each new line. */
+  private reads: string | null = null
+  private at: RemotePresence | null = null
 
   constructor(
     readonly id: string,
@@ -107,6 +134,7 @@ export class RemoteClient {
   stop(): void {
     this.stopped = true
     this.clearTimers()
+    for (const id of [...this.calls.keys()]) this.settle(id, new Error('A conexão com o outro computador foi desligada.'))
     this.wire?.close()
     this.wire = null
     if (this.shown) this.d.patch(this.id, null)
@@ -119,6 +147,53 @@ export class RemoteClient {
     if (this.retry) clearTimeout(this.retry)
     this.retry = null
     void this.attempt()
+  }
+
+  // ---------- what the player asks of the other office ----------
+
+  /** Resolves with the answer as it came, still to be read by its schema. */
+  ask(call: FarCall, bytes = 0): Promise<unknown> {
+    const name = this.d.store.peer(this.id)?.name ?? 'O outro computador'
+    if (!this.wire || this.link !== 'online') return Promise.reject(new Error(`${name} não está conectado agora.`))
+    if (this.features < 2) return Promise.reject(new Error(`Atualize o Agent Office em ${name} para dar ordens daqui.`))
+    return new Promise((ok, fail) => {
+      const ms = (call.method === 'hire' || call.method === 'commit' || call.method === 'fire' ? CALL_MS.slow : CALL_MS.usual) + bytes * CALL_MS.perByte
+      const id = randomUUID()
+      const timer = setTimeout(() => this.settle(id, new Error(`${name} não respondeu. Veja se chegou lá antes de pedir de novo.`)), ms)
+      this.calls.set(id, { call, timer, boot: null, ok, fail })
+      this.sendCall(id)
+    })
+  }
+
+  private sendCall(id: string): void {
+    const c = this.calls.get(id)
+    if (!c || !this.wire) return
+    c.boot = this.boot
+    this.wire.send({ t: 'call', id, call: c.call })
+  }
+
+  private settle(id: string, result: Error | { value: unknown }): void {
+    const c = this.calls.get(id)
+    if (!c) return
+    this.calls.delete(id)
+    clearTimeout(c.timer)
+    if (result instanceof Error) c.fail(result)
+    else c.ok(result.value)
+  }
+
+  /** The agent whose log to follow, with its id over there; null = none. */
+  follow(agentId: string | null): void {
+    if (agentId === null && this.reads === null) return
+    this.reads = agentId
+    if (this.features >= 2) this.wire?.send({ t: 'watch', agentId })
+  }
+
+  /** Where the player is, on a floor of that office; null = somewhere else. */
+  stand(at: RemotePresence | null): void {
+    if (!at && !this.at) return
+    this.at = at
+    // A slow line gets the next step; an old one is worth nothing.
+    if (this.features >= 2 && (this.wire?.backlog ?? 0) < 256 * 1024) this.wire?.send({ t: 'me', at })
   }
 
   private clearTimers(): void {
@@ -153,7 +228,7 @@ export class RemoteClient {
 
   private async enter(wire: Wire, peer: PeerRecord): Promise<void> {
     const session = await greetHost(wire, 'open')
-    wire.send({ ...prove(session, 'guest', this.d.store.me()), name: this.d.store.name, platform: this.d.platform })
+    wire.send({ ...prove(session, 'guest', this.d.store.me()), name: this.d.store.name, platform: this.d.platform, features: FEATURES })
     let raw: unknown
     try {
       raw = await wire.nextMessage(HANDSHAKE_MS)
@@ -179,6 +254,9 @@ export class RemoteClient {
     wire.listen((m) => this.hear(wire, m))
     wire.onClose(() => this.dropped(wire))
     wire.send({ t: 'ready' })
+    this.features = hello.data.features
+    this.boot = hello.data.boot ?? ''
+    this.resume(wire)
     this.ping = setInterval(() => {
       if (Date.now() - wire.heardAt > SILENCE_MS) wire.close()
       else wire.send({ t: 'ping' })
@@ -189,14 +267,32 @@ export class RemoteClient {
     this.d.changed()
   }
 
+  /** What the old line left open. The same order keeps its id, so the other side never does it twice. */
+  private resume(wire: Wire): void {
+    for (const [id, c] of [...this.calls]) {
+      if (c.boot === this.boot) this.sendCall(id)
+      else this.settle(id, new Error('O outro computador reabriu o Agent Office no meio do pedido. Veja se chegou lá antes de pedir de novo.'))
+    }
+    if (this.features < 2) return
+    if (this.reads) wire.send({ t: 'watch', agentId: this.reads })
+    if (this.at) wire.send({ t: 'me', at: this.at })
+  }
+
   private hear(wire: Wire, raw: unknown): void {
     if (this.stopped) return
     const m = hostMessageSchema.safeParse(raw)
     if (!m.success) return wire.fault()
     if (m.data.t === 'bye') this.bye = m.data.gone ? 'denied' : 'closed'
+    if (m.data.t === 'reply') this.settle(m.data.id, { value: m.data.value })
+    if (m.data.t === 'refusal') this.settle(m.data.id, new Error(m.data.error))
+    if (m.data.t === 'me') this.d.met?.(this.id, m.data.at)
+    // Of another agent = it crossed with the player opening this one.
+    if (m.data.t === 'log' && m.data.log.agentId === this.reads) this.d.log?.(this.id, m.data.log)
     if (m.data.t !== 'patch') return
     this.shown = true
-    if (!this.d.patch(this.id, prefixPatch(this.id, m.data.patch))) wire.fault()
+    if (!this.d.patch(this.id, prefixPatch(this.id, m.data.patch))) return wire.fault()
+    // The level went up over there: the log it did not send before may come now.
+    if (m.data.patch.level && !m.data.patch.full && this.reads) this.follow(this.reads)
   }
 
   private affords(size: number): boolean {
@@ -211,6 +307,7 @@ export class RemoteClient {
     this.wire = null
     if (this.ping) clearInterval(this.ping)
     this.ping = null
+    this.d.met?.(this.id, null)
     if (this.stopped) return
     if (wire.broken) {
       log.warn(`Remoto: ${this.id.slice(0, 6)} mandou algo fora do contrato, ou demais; tento de novo daqui a pouco`)
@@ -224,6 +321,7 @@ export class RemoteClient {
     const link = reason === 'closed' && this.link === 'denied' ? 'denied' : reason
     this.setLink(link)
     // It said no: what it showed before is not ours to keep on screen.
+    if (link === 'denied' || link === 'closed') for (const id of [...this.calls.keys()]) this.settle(id, new Error('O outro computador desligou no meio do pedido. Veja se chegou lá antes de pedir de novo.'))
     if (link === 'denied') this.forget()
     else if (this.shown && !this.stale) {
       this.stale = setTimeout(() => this.forget(), STALE_MS)

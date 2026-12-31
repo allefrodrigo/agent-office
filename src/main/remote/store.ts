@@ -31,7 +31,7 @@ const peerSchema = z.object({
   address: z.string().min(1).max(255),
   port: z.number().int().min(1).max(65_535),
   pairedAt: z.number().catch(0),
-  level: z.enum(['off', 'view']).catch('off') satisfies z.ZodType<RemoteLevel>,
+  level: z.enum(['off', 'view', 'talk', 'command']).catch('off') satisfies z.ZodType<RemoteLevel>,
   floors: z.array(z.string().max(REMOTE_LIMITS.id)).max(200).catch([]),
   watch: z.boolean().catch(false),
 })

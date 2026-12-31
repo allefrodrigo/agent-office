@@ -1,5 +1,6 @@
 import { applyPatch, emptyOffice, fromPeerId, PEER_COLORS, peerFloors, type FloorPeer, type FloorView } from './remote'
-import type { AgentSummary, ProjectFloor, RemoteOffice, RemotePatch, RemoteRequest, RemoteResult, RemoteState, SquadInfo } from './types'
+import { allows } from './remote-calls'
+import type { AgentSummary, ProjectFloor, RemoteLevel, RemoteOffice, RemotePatch, RemoteRequest, RemoteResult, RemoteState, SquadInfo } from './types'
 
 /**
  * What the paired computers show here, as the page keeps it. It lives apart from the page's own
@@ -66,6 +67,22 @@ export class PairedOffices {
 
   agents(): Iterable<AgentSummary> {
     return this.people.values()
+  }
+
+  /** What this computer may do over there now. With the line down, nothing. */
+  level(peerId: string): RemoteLevel {
+    return this.peer(peerId)?.online ? (this.offices.get(peerId)?.level ?? 'view') : 'off'
+  }
+
+  /** The agent takes orders from here, whatever the level: not a bot, nor one that runs without asking. */
+  listens(agentId: string): boolean {
+    return !this.offices.get(fromPeerId(agentId)?.peer ?? '')?.closed.includes(agentId)
+  }
+
+  /** What waits for the player on the computers they command: requests to answer and results to read. */
+  waiting(): { requests: RemoteRequest[]; results: RemoteResult[] } {
+    const mine = this.state.peers.filter((p) => allows(this.level(p.id), 'command')).map((p) => this.offices.get(p.id)!)
+    return { requests: mine.flatMap((o) => o.requests.filter((r) => r.ask)), results: mine.flatMap((o) => o.results.filter((r) => !o.closed.includes(r.agentId))) }
   }
 
   agentsOf(peerId: string): AgentSummary[] {

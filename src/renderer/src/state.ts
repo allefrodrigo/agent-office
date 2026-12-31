@@ -1,6 +1,6 @@
 import { fromPeerId, type FloorPeer, type FloorView } from '@shared/remote'
 import { PairedOffices } from '@shared/remote-view'
-import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
+import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteLog, RemotePresence, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
 
 type Listener = () => void
 
@@ -40,8 +40,12 @@ export class State {
   quitWait: QuitWait | null = null
   /** What the paired computers show here, apart from everything above. */
   readonly paired: PairedOffices
+  /** Where the player of each paired computer is, by Peer.id. */
+  readonly visitors: Map<string, RemotePresence>
   private listeners = new Set<Listener>()
   private logListeners = new Set<(agentId: string, entry: LogEntry) => void>()
+  private farLogListeners = new Set<(news: RemoteLog) => void>()
+  private visitorListeners = new Set<(peerId: string, at: RemotePresence | null) => void>()
   private subLogListeners = new Set<(agentId: string, subId: string, entries: LogEntry[]) => void>()
 
   constructor(initial: OfficeState) {
@@ -63,6 +67,7 @@ export class State {
     this.macJobs = initial.macJobs ?? []
     this.caffeineAwake = initial.caffeineAwake ?? false
     this.paired = new PairedOffices(initial.remote, initial.offices)
+    this.visitors = new Map(Object.entries(initial.visitors ?? {}))
   }
 
   onChange(cb: Listener): () => void {
@@ -78,6 +83,18 @@ export class State {
   onSubLog(cb: (agentId: string, subId: string, entries: LogEntry[]) => void): () => void {
     this.subLogListeners.add(cb)
     return () => this.subLogListeners.delete(cb)
+  }
+
+  /** News of the log this page follows on a paired computer (office.farWatch). */
+  onFarLog(cb: (news: RemoteLog) => void): () => void {
+    this.farLogListeners.add(cb)
+    return () => this.farLogListeners.delete(cb)
+  }
+
+  /** The player of a paired computer moved, or left (null). */
+  onVisitor(cb: (peerId: string, at: RemotePresence | null) => void): () => void {
+    this.visitorListeners.add(cb)
+    return () => this.visitorListeners.delete(cb)
   }
 
   account(id: string | undefined): Account | undefined {
@@ -115,6 +132,17 @@ export class State {
         }
         return
       }
+      // Several a second while someone walks: nothing but the map redraws.
+      case 'remote:presence':
+        if (e.presence) this.visitors.set(e.peerId, e.presence)
+        else this.visitors.delete(e.peerId)
+        for (const l of this.visitorListeners) l(e.peerId, e.presence)
+        return
+      case 'remote:log':
+        for (const l of this.farLogListeners) l(e.log)
+        return
+      case 'remote:did':
+        return
       case 'usage':
         this.usage = e.usage
         break
@@ -266,12 +294,13 @@ export class State {
     yield* this.paired.agents()
   }
 
-  /** What an agent of a paired computer waits for. It is answered over there. */
+  /** What an agent of a paired computer waits for. Answered from here when a request brings its `ask`. */
   farItems(agentId: string): { requests: RemoteRequest[]; results: RemoteResult[] } {
     return this.paired.items(agentId)
   }
 
   get inboxCount(): number {
-    return this.permissions.size + this.results.size
+    const far = this.paired.waiting()
+    return this.permissions.size + this.results.size + far.requests.length + far.results.length
   }
 }

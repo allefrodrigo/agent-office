@@ -274,6 +274,31 @@ describe('ferramentas dos agentes', () => {
     expect((await call('tickets_list', { status: ['review'], mine: true })).text).toBe('Nenhum ticket com esses filtros neste andar. Use all_floors=true para ver os outros andares.')
   })
 
+  it('quem recebe ordens de outro computador só alcança o quadro do seu andar', async () => {
+    const live = { ...agent, cwd: dir } as AgentSummary
+    const bots = { for: () => ({ tools: [{ name: 'bots_list', handler: () => Promise.resolve({ content: [{ type: 'text', text: 'os bots' }] }) }], instructions: [] }) }
+    const meetings = { list: () => [] }
+    const server = board.toolsFor(live, () => [{ id: 'p1', name: 'Loja', cwd: dir }], meetings as never, bots as never) as unknown as { tools: Tool[] }
+    const call = async (name: string, args: Record<string, unknown> = {}) => {
+      const r = await server.tools.find((t) => t.name === name)!.handler(args)
+      return { text: r.content[0].text, isError: !!r.isError }
+    }
+    const mine = board.create({ title: 'Daqui', cwd: dir }, me)
+    const other = board.create({ title: 'Outro andar' }, me)
+    expect((await call('bots_list')).text).toBe('os bots')
+    expect((await call('ticket_get', { key: other.key })).isError).toBe(false)
+    // A ordem chega no meio da sessão: as mesmas ferramentas se fecham.
+    live.afar = true
+    for (const name of ['bots_list', 'meetings_list', 'meeting_get', 'meetings_search']) expect(await call(name), name).toMatchObject({ isError: true, text: expect.stringContaining('ordens de outro computador') })
+    const list = await call('tickets_list', { all_floors: true })
+    expect(list.text).toContain('Daqui')
+    expect(list.text).not.toContain('Outro andar')
+    for (const name of ['ticket_get', 'ticket_comment', 'ticket_update']) expect((await call(name, { key: other.key, text: 'x' })).isError, name).toBe(true)
+    expect((await call('ticket_comment', { key: mine.key, text: 'x' })).isError).toBe(false)
+    await call('ticket_create', { title: 'Novo', type: 'task', priority: 'low', description: '', acceptance: [], tags: [], status: 'todo', cwd: tmpdir() })
+    expect(board.list().find((t) => t.title === 'Novo')!.cwd).toBe(dir)
+  })
+
   it('fechado só se lê; ticket que não existe vira erro legível', async () => {
     const call = tools([{ id: 'p1', name: 'Loja', cwd: dir }])
     const t = board.create({ title: 'Velho', status: 'done', cwd: dir }, me)

@@ -165,7 +165,7 @@ Passo a passo, limites por sistema e problemas comuns: [guia de agentes, máquin
 - **Andares por projeto.** Cada andar é uma pasta, com logo, cor e farda da empresa. Agentes pegam o elevador até você.
 - **Limites do plano.** Janelas de 5h, da semana e por modelo, como no `/usage`, sem gastar tokens.
 - **Várias contas do Claude.** Cada andar escolhe a conta; com duas ou mais, o agente troca de conta quando uma bate o limite.
-- **Dois computadores.** Pareie o Agent Office do Mac com o do PC pelo Tailscale e veja, no mesmo elevador, os andares e os agentes do outro. Veja [como parear](docs/guias/dois-computadores.md).
+- **Dois computadores.** Pareie o Agent Office do Mac com o do PC pelo Tailscale. Os andares e os agentes do outro aparecem no mesmo elevador e, se ele deixar, você contrata, conversa e aprova daqui. Veja [como parear](docs/guias/dois-computadores.md).
 - **Central de resume.** Traga qualquer sessão antiga de volta como agente, com histórico.
 - **Sessões do terminal.** Os `claude` abertos no terminal também aparecem no escritório, e as permissões deles chegam até você.
 - **Caveira.** No armário ao lado da sua sala. Encerra a sessão de um agente, com estilo.

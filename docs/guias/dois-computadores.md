@@ -1,6 +1,6 @@
 # Dois computadores, um escritório
 
-Veja, do seu Mac, os andares e os agentes do Agent Office que roda no seu PC (ou o contrário). Nesta versão você só vê: conversar, contratar e responder a pedidos continuam no computador de cada agente.
+Do seu Mac, veja e comande os agentes do Agent Office que roda no seu PC (ou o contrário). Todo pareamento começa só vendo. Comandar, você libera na tela do outro computador.
 
 ## Antes
 
@@ -19,11 +19,27 @@ Leia o código na tela. Não o mande por mensagem.
 
 Para ver nos dois sentidos, abra "Mostrar também este escritório para ele" antes de conectar. O outro computador pergunta se quer mostrar os seus andares lá. Dá também para ligar depois, em **Deixar … ver este escritório**.
 
+## Liberar o comando
+
+No computador que vai **receber ordens**: Configurações → Computadores → no cartão do outro, em **O que … pode fazer neste escritório**:
+
+| Nível | O outro computador pode |
+|---|---|
+| Ver | Ver os andares marcados e andar por eles |
+| Conversar | Mandar mensagem e arquivo, ler a conversa, interromper |
+| Comandar | Chamar e dispensar agentes, permitir ou negar pedidos, ver o diff e commitar |
+
+**Atenção:** em "Comandar", quem usar aquele computador roda comandos neste, com o seu usuário. Só libere para um computador seu. Para cortar, volte para "Ver": vale na hora.
+
 ## Usar
 
+- **Chamar um agente lá:** tecle `N` e escolha o computador em **Onde**.
+- **Conversar, permitir, negar, commitar:** clique no agente. O que espera por você também aparece na caixa de entrada (`I`), com o nome do computador.
+- **Seu boneco** anda no andar de lá, com o seu nome e o do computador. O de lá aparece aqui.
+- **Terminou com este computador fechado?** O resultado espera e aparece quando você volta.
+
 - **Elevador:** os andares do outro computador ficam num grupo com o nome dele. O ponto verde diz que está conectado.
-- **No andar de lá:** uma faixa colorida no topo lembra onde você está. Clique num agente para ver o que ele faz, o que espera e o último resultado.
-- **Agente parado, esperando resposta:** o balão diz "Espera resposta lá". Responda no computador dele.
+- **No andar de lá:** uma faixa colorida no topo lembra onde você está.
 - **Avisos:** você recebe a notificação quando um agente de lá termina ou espera uma resposta.
 - **Seus agentes não sobem para lá.** Quem precisa de você espera na própria mesa até você voltar.
 
@@ -38,6 +54,16 @@ Para ver nos dois sentidos, abra "Mostrar também este escritório para ele" ant
 | Que um agente parou com um problema | O texto do erro |
 
 O resultado e o nome da tarefa vão como o agente escreveu. Se puderem citar uma senha, não marque aquele andar.
+
+Com "Conversar" ou "Comandar", ele lê também a conversa inteira dos agentes desses andares, com o que eles leram antes. Com "Comandar", lê os pedidos inteiros e os diffs.
+
+## O que só se faz no computador do agente
+
+- Comandos com `!` ou `/`. Um `@` que aponte para fora da pasta do projeto vira texto comum.
+- "Sempre permitir", "Sem pedir nada" e "Descartar".
+- Contas, configurações, backups, CRM, reuniões e bots do Chat.
+
+Um agente que recebeu ordens de outro computador não mexe nos bots nem lê reuniões até você limpar a conversa dele.
 
 ## Parar
 

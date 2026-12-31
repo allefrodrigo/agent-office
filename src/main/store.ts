@@ -29,7 +29,11 @@ interface Data {
   ledger: Ledger
   /** Last cumulative cost seen per session, so a resumed session is not counted twice. */
   ledgerSessions: Record<string, SessionMark>
+  /** Sessions that took orders from a paired computer (AgentSummary.afar), newest last: called back, they are still marked. */
+  afar: string[]
 }
+
+const MAX_AFAR = 2_000
 
 const emptyLedger = (): Ledger => ({ days: {}, agents: {}, switches: [] })
 
@@ -116,6 +120,7 @@ export class Store {
       results: raw.results ?? [],
       ledger: { ...emptyLedger(), ...raw.ledger },
       ledgerSessions: raw.ledgerSessions ?? {},
+      afar: Array.isArray(raw.afar) ? raw.afar : [],
     }
   }
 
@@ -153,6 +158,16 @@ export class Store {
 
   get ledgerSessions(): Record<string, SessionMark> {
     return this.data.ledgerSessions
+  }
+
+  isAfar(sessionId: string): boolean {
+    return this.data.afar.includes(sessionId)
+  }
+
+  markAfar(sessionId: string): void {
+    if (this.isAfar(sessionId)) return
+    this.data.afar = [...this.data.afar, sessionId].slice(-MAX_AFAR)
+    this.save()
   }
 
   save(): void {

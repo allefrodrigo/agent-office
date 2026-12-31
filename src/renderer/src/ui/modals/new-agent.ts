@@ -3,6 +3,7 @@ import { projectFor } from '@shared/projects'
 import type { AgentBrain, OfficePermissionMode, ProjectFloor } from '@shared/types'
 import type { State } from '../../state'
 import { accountField } from '../accounts'
+import { whereField } from '../computers/hire'
 import { h, icon } from '../dom'
 import { MicButton } from '../voice'
 import { templatesTab } from '../templates'
@@ -117,7 +118,7 @@ export function openNewAgent(
   root: HTMLElement,
   state: State,
   project: ProjectFloor | null | undefined,
-  opts: { toast: (t: string, k?: 'info' | 'ok' | 'err') => void; hireSquad?: () => void; tab?: NewAgentTab },
+  opts: { toast: (t: string, k?: 'info' | 'ok' | 'err') => void; hireSquad?: () => void; tab?: NewAgentTab; task?: string; elsewhere?: (peer: string, task: string) => void },
 ): Promise<NewAgentChoice | null> {
   return new Promise((resolve) => {
     const { toast } = opts
@@ -127,6 +128,7 @@ export function openNewAgent(
     const folder = folderField(state, project, (p) => isolated.set(p))
     isolated.set(folder.cwd())
     const task = h('textarea', { class: 'input', rows: 5, placeholder: 'Ex.: Adicione testes para o módulo de pagamentos e corrija o que quebrar.' })
+    task.value = opts.task ?? ''
     const brain = brainFields({ model: state.settings.defaultModel, effort: state.settings.defaultEffort })
     const account = accountField(state, () => folder.cwd())
     const mode = h('select', { class: 'input' }, ...MODES.map((m) => h('option', { value: m.value }, m.label)))
@@ -179,6 +181,10 @@ export function openNewAgent(
     const modeField = field('Permissões', mode, modeHint)
 
     // Hidden with the class, not the attribute: .field sets display and would win over [hidden].
+    const where = whereField(state, '', (peer) => {
+      finish(null)
+      opts.elsewhere?.(peer, tab === 'hire' ? task.value : '')
+    })
     const setTab = (next: NewAgentTab, remember: boolean) => {
       tab = next
       if (remember) localStorage.setItem(LAST_NEW_AGENT_TAB, next)
@@ -250,6 +256,7 @@ export function openNewAgent(
     const el = modal(
       project ? `Novo agente · ${project.name}` : 'Novo agente',
       [
+        ...(where && opts.elsewhere ? [where] : []),
         seg,
         nameField,
         folder.el,

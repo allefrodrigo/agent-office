@@ -8,6 +8,8 @@ type Content = Exclude<SDKUserMessage['message']['content'], string>
 type ImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 
 const SNIFF_BYTES = 8192
+/** Closes a message that is only text files (see buildMessage). */
+const ATTACHED = 'Veja o que está em anexo.'
 
 /**
  * Turns the composer's text and files into message blocks: images and PDFs go
@@ -28,8 +30,27 @@ export function buildMessage(text: string, inputs: AttachmentInput[]): { content
     content.push(a.block)
     infos.push({ name: a.name, kind: a.kind, size: a.size })
   }
+  // WARNING: Claude Code opens the files named with "@" in the last text of a message, without asking.
+  // A text file sent alone would be that last text, and an "@~/.ssh/id_rsa" inside it would be read.
   if (text.trim()) content.push({ type: 'text', text })
+  else if (content.some((c) => c.type === 'text')) content.push({ type: 'text', text: ATTACHED })
   return { content, infos }
+}
+
+/**
+ * The files of a message for an agent on a paired computer: their content, never where they are.
+ * What an agent would open by its path cannot go, since the path means nothing over there.
+ */
+export function carryFiles(inputs: AttachmentInput[], max: number): AttachmentInput[] {
+  let total = 0
+  return inputs.map((input) => {
+    const a = load(input, max)
+    if (a.kind === 'file') throw new Error(`${a.name} não dá para mandar para outro computador. Só imagem, PDF e texto.`)
+    total += a.size
+    if (total > max) throw new Error(`Os anexos somam mais de ${formatBytes(max)}. Mande parte deles agora e o resto na próxima mensagem.`)
+    const mime = input.mime ? { mime: input.mime } : {}
+    return { name: a.name, ...mime, dataBase64: input.path ? readFileSync(input.path).toString('base64') : input.dataBase64 }
+  })
 }
 
 interface Loaded {
@@ -41,7 +62,7 @@ interface Loaded {
   block: Content[number]
 }
 
-function load(input: AttachmentInput): Loaded {
+function load(input: AttachmentInput, max = Infinity): Loaded {
   // No quotes or brackets: the name goes inside an <attachment name="…"> tag.
   const name = basename(String(input?.name ?? '')).replace(/["<>]/g, '_').slice(0, 120) || 'anexo'
   const path = typeof input?.path === 'string' && input.path ? input.path : undefined
@@ -58,6 +79,8 @@ function load(input: AttachmentInput): Loaded {
     }
     if (!st.isFile()) throw new Error(`${name} não é um arquivo. Para mandar uma pasta, escreva o caminho dela na mensagem.`)
     size = st.size
+    // Before it is read into memory.
+    if (size > max) throw new Error(`${name} tem mais de ${formatBytes(max)}, grande demais para outro computador.`)
     head = readHead(path)
     readAll = () => readFileSync(path)
   } else if (typeof input?.dataBase64 === 'string' && input.dataBase64) {

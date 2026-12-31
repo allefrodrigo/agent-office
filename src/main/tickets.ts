@@ -21,7 +21,7 @@ import type {
 } from '@shared/types'
 import { backupCopies, shapeOf } from './backups'
 import { meetingTools, type MeetingReader } from './meetings/mcp'
-import type { BotToolSet } from './bots/mcp'
+import type { BotTool, BotToolSet } from './bots/mcp'
 import { loadJson, reportLoad, writeJsonAtomic } from './fs-safe'
 
 const KEY_PREFIX = 'AO'
@@ -33,6 +33,7 @@ const MAX_COMMENTS = 300
 const MAX_ACTIVITY = 200
 const MAX_CLOSED_SHOWN = 200
 const DAY = 86_400_000
+const FROM_AFAR = 'Esta conversa recebeu ordens de outro computador, então daqui não dá para mexer nos bots nem ler reuniões. Peça a um agente chamado neste computador, ou limpe esta conversa.'
 
 const keyNumber = (key: string): number => Number(/-(\d+)$/.exec(key)?.[1] ?? 0)
 
@@ -381,9 +382,18 @@ export class TicketBoard extends EventEmitter {
     const myFloor = () => projects().find((p) => p.id === agent.project) ?? projectFor(projects(), agent.cwd)
     // Each project floor has its own board: by default an agent sees the tickets of the floor it works on.
     const onMyFloor = (t: Ticket) => projectFor(projects(), t.cwd)?.id === agent.project
+    // WARNING: whoever talks to an agent from a paired computer uses its tools. Bots, meetings and other
+    // floors never go to that computer, so they close for the agent too, whatever its permission mode.
+    // Read on every call: the first message from afar may come in the middle of a session.
+    const reach = (t: Ticket) => !agent.afar || onMyFloor(t)
+    const homeOnly = (t: BotTool): BotTool => ({
+      ...t,
+      handler: (args, extra) => (agent.afar ? Promise.resolve({ content: [{ type: 'text' as const, text: FROM_AFAR }], isError: true }) : t.handler(args, extra)),
+    })
     const find = (key: string) => {
-      const t = this.byKey(key)
-      if (!t && this.byKey(key, true)) throw new Error(`${key} está fechado: só dá para ler (ticket_get). Peça para uma pessoa reabrir se precisar mexer.`)
+      const found = this.byKey(key)
+      const t = found && reach(found) ? found : undefined
+      if (!found && this.byKey(key, true)) throw new Error(`${key} está fechado: só dá para ler (ticket_get). Peça para uma pessoa reabrir se precisar mexer.`)
       if (!t) throw new Error(`Não achei o ticket ${key}. Use tickets_list para ver as chaves.`)
       return t
     }
@@ -420,7 +430,7 @@ export class TicketBoard extends EventEmitter {
           },
           (args) =>
             run(() => {
-              const floor = (t: Ticket) => args.all_floors || onMyFloor(t)
+              const floor = (t: Ticket) => (args.all_floors && !agent.afar) || onMyFloor(t)
               const others = args.all_floors ? '' : ' neste andar. Use all_floors=true para ver os outros andares'
               if (args.closed) {
                 const found = this.listClosed(args.search, 50).filter((t) => floor(t) && (!args.mine || t.assignee?.id === agent.id))
@@ -445,7 +455,7 @@ export class TicketBoard extends EventEmitter {
           (args) =>
             run(() => {
               const t = this.byKey(args.key, true)
-              if (!t) throw new Error(`Não achei o ticket ${args.key}. Use tickets_list para ver as chaves.`)
+              if (!t || !reach(t)) throw new Error(`Não achei o ticket ${args.key}. Use tickets_list para ver as chaves.`)
               const head = `Status: ${t.closedAt ? 'fechado' : t.status} · Responsável: ${t.assignee?.name ?? 'ninguém'}${t.cwd ? ` · Pasta: ${t.cwd}` : ''}`
               return `${head}\n\n${ticketBrief(t)}`
             })(),
@@ -467,7 +477,7 @@ export class TicketBoard extends EventEmitter {
           },
           (args) =>
             run(() => {
-              const cwd = args.cwd ?? agent.cwd
+              const cwd = args.cwd && (!agent.afar || projectFor(projects(), args.cwd)?.id === agent.project) ? args.cwd : agent.cwd
               const t = this.create(
                 {
                   title: args.title,
@@ -523,8 +533,8 @@ export class TicketBoard extends EventEmitter {
               return `Comentei em ${t.key}.`
             })(),
         ),
-        ...(meetings ? meetingTools(meetings, myFloor) : []),
-        ...extra.tools,
+        ...(meetings ? (meetingTools(meetings, myFloor) as unknown as BotTool[]).map(homeOnly) : []),
+        ...extra.tools.map(homeOnly),
       ],
     })
   }

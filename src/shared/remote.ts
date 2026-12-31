@@ -1,6 +1,7 @@
-import type { AgentSummary, PermissionRequest, AgentResult, ProjectFloor, RemoteFloor, RemoteOffice, RemotePatch, RemoteRequest, RemoteResult, SquadInfo, SquadProgress, SubagentInfo } from './types'
+import type { AgentSummary, LogEntry, PermissionRequest, AgentResult, ProjectFloor, RemoteAsk, RemoteFloor, RemoteLevel, RemoteOffice, RemotePatch, RemoteRequest, RemoteResult, SquadInfo, SquadProgress, SubagentInfo } from './types'
 import { GROUND_FLOOR_ID } from './meeting-map'
 import { projectFor } from './projects'
+import { allows, FAR_LIMITS } from './remote-calls'
 
 // Escritórios pareados, the pure part: ids, what the host lets out, and the patches between the two.
 
@@ -184,8 +185,91 @@ function viewSquad(s: SquadInfo, floor: string): SquadInfo {
   }
 }
 
-/** The office as a computer that may see `visible` floors gets it. Anything on another floor is left out. */
-export function viewOffice(src: OfficeSource, visible: readonly string[]): RemoteOffice {
+/** Takes no orders from afar: a bot answers to the Chat, and nobody watches whoever runs without asking. */
+export const isClosed = (a: Pick<AgentSummary, 'bot' | 'permissionMode'>): boolean => !!a.bot || a.permissionMode === 'bypassPermissions'
+
+/** The office's own questions, such as a bot of the Chat asking for more power: that is a setting of the computer it is on, so the answer is given there. */
+export const isHomeAsk = (r: Pick<PermissionRequest, 'toolName'>): boolean => r.toolName.startsWith('mcp__office__')
+
+/** What shows nothing or flips the direction of the text. The joiner and the variation selector stay inside an emoji. */
+const HIDDEN = /(?!(?<=[\p{Extended_Pictographic}#*\d])\uFE0F|(?<=[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F])\u200D(?=\p{Extended_Pictographic}))[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/gu
+
+/** Text someone decides on: what would not show becomes a mark, so nothing hides from who reads it afar. */
+export const inSight = (text: string): string => text.replace(/\r\n/g, '\n').replace(HIDDEN, (c) => (c === '\n' || c === '\t' ? c : '\uFFFD'))
+
+const signed = (sign: string, text: unknown) => String(text ?? '').split('\n').map((l) => `${sign} ${l}`)
+
+/** Fields a preview does not draw, spelled out: "run outside the sandbox" must not go unseen. */
+function others(input: Record<string, unknown>, drawn: string[]): string[] {
+  const rest = Object.entries(input).filter(([k, v]) => !drawn.includes(k) && v !== undefined)
+  return rest.length ? ['', ...rest.map(([k, v]) => `${k}: ${JSON.stringify(v, null, 2)}`)] : []
+}
+
+/** The whole of what a tool call would do, as text: the card afar has no other way to show it. */
+function askDetail(r: PermissionRequest): string {
+  const { command, description, file_path, old_string, new_string, content, replace_all } = r.input
+  // The fields nobody drew come first, where a long command does not push them out of sight.
+  if (r.toolName === 'Bash' && typeof command === 'string') {
+    const rest = others(r.input, ['command', 'description']).slice(1)
+    return [...(rest.length ? [...rest, ''] : []), `$ ${command}`, ...(description ? ['', `# ${String(description)}`] : [])].join('\n')
+  }
+  if (r.toolName === 'Edit' && typeof old_string === 'string')
+    return [String(file_path ?? ''), ...(replace_all ? ['(todas as ocorrências)'] : []), ...signed('-', old_string), ...signed('+', new_string), ...others(r.input, ['file_path', 'old_string', 'new_string', 'replace_all'])].join('\n')
+  if (r.toolName === 'Write' && typeof content === 'string') return [String(file_path ?? ''), ...signed('+', content), ...others(r.input, ['file_path', 'content'])].join('\n')
+  // Any other tool: every field it was called with.
+  return Object.keys(r.input ?? {}).length ? JSON.stringify(r.input, null, 2) : r.detail
+}
+
+/** What a request asks, whole or marked as cut. */
+export function askOf(r: PermissionRequest): RemoteAsk {
+  const L = FAR_LIMITS
+  let cut = false
+  const fit = (text: string, max: number) => {
+    const lines = text.split('\n')
+    const tall = lines.length > L.lines
+    if (tall || text.length > max) cut = true
+    return inSight(clip(tall ? lines.slice(0, L.lines).join('\n') : text, max))
+  }
+  const ask: RemoteAsk = { toolName: clip(r.toolName, 200), detail: r.kind === 'tool' ? fit(askDetail(r), L.detail) : '' }
+  if (r.kind === 'plan') {
+    ask.plan = fit(r.plan ?? '', L.plan)
+    // What else a yes would grant.
+    const rest = others(r.input, ['plan']).slice(1)
+    if (rest.length) ask.detail = fit(rest.join('\n'), L.detail)
+  }
+  if (r.kind === 'question') {
+    const all = r.questions ?? []
+    // The answer goes back by the question's own text, so one that does not fit cannot be answered from afar.
+    if (all.length > 10 || all.some((q) => q.question.length > 2_000 || (q.options ?? []).length > 20 || q.options?.some((o) => o.label.length > 500))) cut = true
+    else ask.questions = all.map((q) => ({ question: q.question, header: clip(q.header ?? '', 80), multiSelect: !!q.multiSelect, options: (q.options ?? []).map((o) => ({ label: o.label, description: clip(o.description ?? '', 1_000) })) }))
+  }
+  if (r.reason) ask.reason = inSight(clip(r.reason, 2_000))
+  if (r.context) ask.context = clip(r.context, 300)
+  if (r.subagent !== undefined) ask.subagent = clip(r.subagent, 200)
+  if (cut) ask.cut = true
+  return ask
+}
+
+/** Notes of the office that name no account, folder or branch. A new one stays home until someone adds it here. */
+const FAR_NOTES = [/^Compactando: /, /^Conversa compactada/, /^O contexto encheu e foi compactado sozinho/, /^Interrompido por você\.$/, /^Dormindo para liberar memória\./, /^Contexto limpo\./, /^Essa conversa nunca chegou a começar\./, /^(?:O ajudante parou|\d+ ajudantes pararam) junto com a sessão\.$/]
+export const FAR_NOTE = 'Aviso do escritório: leia no computador dele.'
+
+/** A line of an agent's log for a computer that may talk to it. The account that hit a limit stays home, and so does why the agent stopped (FAR_ERROR). */
+export const farEntry = (e: LogEntry): LogEntry => ({
+  id: e.id,
+  t: e.t,
+  kind: e.kind,
+  text: e.kind === 'error' || (e.kind === 'result' && e.isError) ? FAR_ERROR : e.kind === 'system' && !FAR_NOTES.some((n) => n.test(e.text)) ? FAR_NOTE : clip(e.text, FAR_LIMITS.logText),
+  ...(e.tool ? { tool: clip(e.tool, 200) } : {}),
+  ...(e.isError ? { isError: true } : {}),
+  ...(e.attachments?.length ? { attachments: e.attachments.slice(0, 20).map((a) => ({ name: clip(a.name, 200), kind: a.kind, size: a.size })) } : {}),
+})
+
+/**
+ * The office as a computer that may see `visible` floors gets it. Anything on another floor is left
+ * out, and so is what its level does not reach: a command only goes to who may answer for it.
+ */
+export function viewOffice(src: OfficeSource, visible: readonly string[], level: RemoteLevel = 'view'): RemoteOffice {
   const see = new Set(visible)
   const floors: RemoteFloor[] = []
   if (see.has(GROUND_FLOOR_ID)) floors.push({ id: GROUND_FLOOR_ID, name: 'Térreo' })
@@ -207,6 +291,8 @@ export function viewOffice(src: OfficeSource, visible: readonly string[]): Remot
     agents.push(seen)
   }
   const shown = new Set(agents.map((a) => a.id))
+  const closed = src.agents.filter((a) => shown.has(a.id) && isClosed(a)).map((a) => a.id)
+  const mayAnswer = (agentId: string) => allows(level, 'command') && !closed.includes(agentId)
   const squads: SquadInfo[] = []
   for (const s of src.squads) {
     const floor = projectFor(src.projects, s.cwd)?.id
@@ -219,19 +305,21 @@ export function viewOffice(src: OfficeSource, visible: readonly string[]): Remot
     requests: src.requests
       .filter((r) => shown.has(r.agentId))
       .slice(-REMOTE_LIMITS.items)
-      .map((r) => ({ id: r.id, agentId: r.agentId, kind: r.kind, title: clip(r.title, REMOTE_LIMITS.title), createdAt: r.createdAt })),
+      .map((r) => ({ id: r.id, agentId: r.agentId, kind: r.kind, title: clip(r.title, REMOTE_LIMITS.title), createdAt: r.createdAt, ...(mayAnswer(r.agentId) && !isHomeAsk(r) ? { ask: askOf(r) } : {}) })),
     // WARNING: a good result (and a helper's description) goes as the agent wrote it; a secret quoted there shows up on both computers.
     // Hiding the floor is the way to keep it home (docs/adr/0025).
     results: src.results
       .filter((r) => shown.has(r.agentId))
       .slice(-REMOTE_LIMITS.items)
-      .map((r) => ({ id: r.id, agentId: r.agentId, text: r.isError ? FAR_ERROR : clip(r.text, REMOTE_LIMITS.result), isError: r.isError, createdAt: r.createdAt })),
+      .map((r) => ({ id: r.id, agentId: r.agentId, text: r.isError ? FAR_ERROR : clip(r.text, REMOTE_LIMITS.result), isError: r.isError, createdAt: r.createdAt, ...(r.changes && allows(level, 'talk') ? { changes: { count: r.changes.total ?? r.changes.files.length, ...(r.changes.committed ? { committed: r.changes.committed } : {}), ...(r.changes.discarded ? { discarded: true } : {}) } } : {}) })),
+    level,
+    closed: closed.slice(0, REMOTE_LIMITS.agents),
   }
 }
 
 // ---------- patches ----------
 
-export const emptyOffice = (): RemoteOffice => ({ floors: [], squads: [], agents: [], requests: [], results: [] })
+export const emptyOffice = (): RemoteOffice => ({ floors: [], squads: [], agents: [], requests: [], results: [], level: 'view', closed: [] })
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
@@ -239,7 +327,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 export function diffOffice(prev: RemoteOffice | null, next: RemoteOffice): RemotePatch | null {
   if (!prev) return { full: true, ...next }
   const patch: RemotePatch = {}
-  for (const k of ['floors', 'squads', 'requests', 'results'] as const) if (!same(prev[k], next[k])) Object.assign(patch, { [k]: next[k] })
+  for (const k of ['floors', 'squads', 'requests', 'results', 'level', 'closed'] as const) if (!same(prev[k], next[k])) Object.assign(patch, { [k]: next[k] })
   const before = new Map(prev.agents.map((a) => [a.id, a]))
   const agents = next.agents.filter((a) => !same(before.get(a.id), a))
   const now = new Set(next.agents.map((a) => a.id))
@@ -263,6 +351,8 @@ export function applyPatch(office: RemoteOffice, patch: RemotePatch): RemoteOffi
     agents: [...agents.values()].filter((a) => here.has(a.project ?? GROUND_FLOOR_ID)),
     requests: patch.requests ?? base.requests,
     results: patch.results ?? base.results,
+    level: patch.level ?? base.level,
+    closed: patch.closed ?? base.closed,
   }
 }
 
@@ -291,6 +381,8 @@ export function prefixPatch(peer: string, p: RemotePatch): RemotePatch {
     ...(p.gone ? { gone: p.gone.map(to) } : {}),
     ...(p.requests ? { requests: p.requests.map(item) } : {}),
     ...(p.results ? { results: p.results.map(item) } : {}),
+    ...(p.level ? { level: p.level } : {}),
+    ...(p.closed ? { closed: p.closed.map(to) } : {}),
   }
 }
 
@@ -315,9 +407,11 @@ export function peerFloors(peer: FloorPeer, office: RemoteOffice): FloorView[] {
   return office.floors.map((f) => ({ ...f, cwd: f.id, peer }))
 }
 
-/** What an agent of a paired computer says over its head. Its requests are answered over there, so it never asks you. */
+/** What an agent of a paired computer says over its head. `ask` in a request = you may answer it from here. */
 export function farBubble(a: Pick<AgentSummary, 'status' | 'activity'>, items: { requests: RemoteRequest[]; results: RemoteResult[] }): [text: string | null, kind: 'work' | 'wait' | 'done' | 'error'] {
-  if (items.requests.length || a.status === 'waiting') return [items.requests[0]?.kind === 'question' ? '? Tem uma pergunta lá' : '! Espera resposta lá', 'wait']
+  const first = items.requests[0]
+  if (first?.ask) return [first.kind === 'question' ? '? Tem uma pergunta para você' : first.kind === 'plan' ? '! Trouxe um plano' : '! Precisa da sua permissão', 'wait']
+  if (first || a.status === 'waiting') return [first?.kind === 'question' ? '? Tem uma pergunta lá' : '! Espera resposta lá', 'wait']
   if (items.results.length) return items.results[0].isError ? ['✗ Deu problema', 'error'] : ['✓ Terminou', 'done']
   return [a.status === 'working' || a.status === 'starting' ? a.activity || 'Trabalhando' : null, 'work']
 }

@@ -304,3 +304,126 @@ button.floors-group:hover {
   overflow-y: auto;
   user-select: text;
 }
+
+/* the window that also reads, talks and commands */
+.far-card .hidden {
+  display: none;
+}
+
+.backdrop-far.far-wide .modal {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 32px));
+  height: min(820px, calc(100vh - 48px));
+}
+
+.backdrop-far.far-wide .modal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.far-wide .far-card {
+  flex: 1;
+  min-height: 0;
+}
+
+.far-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.far-items:empty,
+.far-now:empty,
+.far-tools:empty,
+.far-files:empty {
+  display: none;
+}
+
+.far-wide .far-items {
+  flex: 0 1 auto;
+  max-height: 58%;
+  overflow-y: auto;
+}
+
+.far-talk {
+  display: none;
+}
+
+.far-wide .far-talk {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  min-height: 140px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.far-feed {
+  flex: 1;
+  min-height: 0;
+  user-select: text;
+}
+
+/* opens the reading screen, which only shows this computer's agents */
+.far-feed .final-open {
+  display: none;
+}
+
+.far-blocked .composer-row {
+  opacity: 0.6;
+}
+
+.far-tools,
+.far-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.far-actions .chg-msg {
+  flex: 1;
+  min-width: 160px;
+}
+
+.far-ask-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.far-ask-title {
+  overflow-wrap: anywhere;
+}
+
+.far-sending {
+  opacity: 0.65;
+}
+
+.far-detail {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.far-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.far-result.far-whole {
+  max-height: 50vh;
+}
+
+/* the player of a paired computer on the map */
+.tag-visitor .tag-pill {
+  box-shadow: inset 0 0 0 1px var(--peer);
+}

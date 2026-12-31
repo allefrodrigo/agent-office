@@ -26,6 +26,7 @@ import { openCoffee } from './ui/coffee'
 import { Computer } from './ui/computer'
 import { mountQuitBanner } from './ui/quit'
 import { openFarAgent } from './ui/computers/agent'
+import { hirable, openFarHire } from './ui/computers/hire'
 import { mountRemoteRibbon } from './ui/computers/ribbon'
 import { isPeerId } from '@shared/remote'
 import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings, type SettingsTab } from './ui/modals'
@@ -153,9 +154,45 @@ async function boot(): Promise<void> {
    */
   const newAgent = async (tab?: 'summon') => {
     const far = game.currentFar
-    if (far) return toast(`Este andar é de ${far.peer!.name}. Por enquanto, daqui você só vê.`)
+    if (far) {
+      if (hirable(state).some((p) => p.id === far.peer!.id)) return newFarAgent(far.peer!.id, '', far.id)
+      return toast(`Este andar é de ${far.peer!.name}, e daqui você não chama agentes nele. Para liberar, abra lá Configurações → Computadores.`)
+    }
+    return newAgentHere(tab)
+  }
+
+  /** "Novo agente" on a paired computer this one commands. */
+  const newFarAgent = (peer: string, task: string, floor?: string) =>
+    openFarHire(ui, state, {
+      peer,
+      floor,
+      task,
+      toast,
+      elsewhere: (next, typed) => (next ? newFarAgent(next, typed) : void newAgentHere(typed ? 'hire' : undefined, typed)),
+      hired: (id) => whenHere(id, () => {
+        game.focusAgent(id)
+        openFar(id)?.focusInput()
+      }),
+    })
+
+  /** Runs once an agent of a paired computer shows up: the order's answer may come before the news of it. */
+  const whenHere = (id: string, then: () => void) => {
+    if (state.person(id)) return then()
+    const off = state.onChange(() => {
+      if (!state.person(id)) return
+      stop()
+      then()
+    })
+    const timer = setTimeout(() => stop(), 10_000)
+    const stop = () => {
+      off()
+      clearTimeout(timer)
+    }
+  }
+
+  const newAgentHere = async (tab?: 'summon' | 'hire', task?: string) => {
     const project = game.currentProject
-    const choice = await openNewAgent(ui, state, project, { toast, tab, hireSquad: project ? () => hireSquad(project) : undefined })
+    const choice = await openNewAgent(ui, state, project, { toast, tab, task, elsewhere: newFarAgent, hireSquad: project ? () => hireSquad(project) : undefined })
     if (choice?.kind !== 'summon') return
     try {
       const a = await window.office.summon(choice.cwd, choice.permissionMode, choice.brain, choice.worktree)
@@ -262,7 +299,7 @@ async function boot(): Promise<void> {
 
   const game = new Game(document.getElementById('world')!, document.getElementById('overlay')!, state, {
     onAgentClick: (id, helper) => {
-      if (isPeerId(id)) return openFar(id)
+      if (isPeerId(id)) return void openFar(id)
       const items = state.itemsFor(id)
       if (!helper && (items.permissions.length || items.results.length)) openItem(id)
       panel.open(id, helper ?? null)
@@ -314,8 +351,8 @@ async function boot(): Promise<void> {
   // a bot renamed, recolored or with a new agent: the chips and diamonds follow (no per-frame work)
   onBotsIndex(() => game.refreshBots())
 
-  /** An agent of a paired computer has a card that only shows. */
-  const openFar = (id: string) => openFarAgent(ui, state, id, (to) => game.focusAgent(to))
+  /** The window of an agent of a paired computer: what it offers follows the level given over there. */
+  const openFar = (id: string) => openFarAgent(ui, state, id, { goTo: (to) => game.focusAgent(to), toast })
 
   const settings = (tab?: SettingsTab) => openSettings(ui, state, toast, { tab, tour: replayTour })
 
@@ -323,7 +360,7 @@ async function boot(): Promise<void> {
     openAgent: (id) => {
       if (isPeerId(id)) {
         game.focusAgent(id)
-        return openFar(id)
+        return void openFar(id)
       }
       panel.open(id)
       game.focusAgent(id)
@@ -593,6 +630,20 @@ async function boot(): Promise<void> {
   }
   for (const n of initialNotices) notice(n)
 
+  /** Requests of the paired computers this one commands: a toast for each new one, by id. */
+  let farKnown = new Set(state.paired.waiting().requests.map((r) => r.id))
+  const farNews = () => {
+    const { requests } = state.paired.waiting()
+    const fresh = requests.filter((r) => !farKnown.has(r.id))
+    farKnown = new Set(requests.map((r) => r.id))
+    for (const r of fresh.slice(0, 3)) {
+      const a = state.person(r.agentId)
+      const text = a && `${a.name}, em ${state.peerOf(r.agentId)?.name}, ${r.kind === 'question' ? 'tem uma pergunta' : r.kind === 'plan' ? 'trouxe um plano' : 'pede sua permissão'}. I abre a caixa de entrada.`
+      if (text && !quiet()) toast(text)
+      if (text) announce(text, quiet() ? 'polite' : 'assertive')
+    }
+  }
+
   window.office.onEvent((e) => {
     if (e.type === 'data:notice') return notice(e.notice)
     if (e.type === 'creative:progress') return studioProgress(e.jobId, e.text)
@@ -634,8 +685,10 @@ async function boot(): Promise<void> {
       const peer = game.currentFar?.peer
       if (peer?.id === e.peerId) toast(`Os andares de ${peer.name} saíram da tela. Você voltou para o térreo.`)
     }
+    if (e.type === 'remote:did') return toast(e.text)
     const before = e.type === 'ticket:upsert' ? state.tickets.get(e.ticket.id) : undefined
     state.apply(e)
+    if (e.type === 'remote:office') farNews()
     if (e.type === 'result:changes') dialog.syncChanges(e.resultId)
     if (e.type === 'ticket:upsert' && e.ticket.status !== before?.status) {
       const by = e.ticket.activity.at(-1)?.actor
@@ -681,11 +734,25 @@ async function boot(): Promise<void> {
   const hidden = () => loop.hidden || (!headless && document.visibilityState === 'hidden')
   let stepped = performance.now()
   let drawnAt = 0
+  /** Tells the paired computers where the player is: only when it moved, at most five times a second. */
+  let told = ''
+  let toldAt = 0
+  const tellWhere = (now: number) => {
+    if (!state.remote.peers.length) return void (told = '')
+    if (now - toldAt < 200) return
+    toldAt = now
+    const at = game.standing
+    const key = JSON.stringify(at)
+    if (key === told) return
+    told = key
+    window.office.presence(at)
+  }
   /** Moves the world to `now` in steps of at most 50 ms; long gaps (hidden for minutes) are cut at `capS`. */
   const advance = (now: number, capS: number): number => {
     const dt = Math.min(capS, Math.max(0, (now - stepped) / 1000))
     stepped = now
     for (let left = dt; left > 1e-6; left -= 0.05) game.update(Math.min(0.05, left))
+    tellWhere(now)
     return dt
   }
   const frame = (now: number) => {

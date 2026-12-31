@@ -398,12 +398,13 @@ export class Hud {
     }, h('span', { class: 'chip-floor-num' }, String(n)), h('span', { class: 'chip-floor-name' }, p.name))
   }
 
-  /** An agent of a paired computer: same row, no cost and nothing to answer from here. */
+  /** An agent of a paired computer: same row, no cost. What it waits for is answered here when this computer commands it. */
   private farRow(a: AgentSummary): HTMLElement {
     const peer = this.state.peerOf(a.id)!
     const { requests, results } = this.state.farItems(a.id)
     const waits = requests.length > 0 || a.status === 'waiting'
-    const activity = waits ? `Espera resposta em ${peer.name}` : results.length ? 'Terminou' : a.activity
+    const mine = requests.filter((r) => r.ask).length
+    const activity = mine ? 'Esperando sua decisão' : waits ? `Espera resposta em ${peer.name}` : results.length ? 'Terminou' : a.activity
     const floor = this.state.floorOf(a)
     const name = this.state.floors[floor - 1]?.name
     const open = () => this.actions.openAgent(a.id)
@@ -417,7 +418,7 @@ export class Hud {
         h('div', { class: 'roster-name' }, h('span', { class: `dot dot-${a.status}` }), h('span', { class: 'name' }, a.name), helpersChip(a, true), name ? h('span', { class: 'chip chip-peer', style: `--peer:${peer.color}` }, name) : null),
         h('div', { class: 'roster-activity' }, h('span', { class: 'roster-activity-text' }, activity)),
       ),
-      h('div', { class: 'roster-side' }, h('button', { class: 'icon-btn', title: 'Ver no mapa', onclick: (e: Event) => (e.stopPropagation(), this.actions.focusAgent(a.id)) }, icon('eye', 15))),
+      h('div', { class: 'roster-side' }, mine ? h('span', { class: 'badge' }, String(mine)) : null, h('button', { class: 'icon-btn', title: 'Ver no mapa', onclick: (e: Event) => (e.stopPropagation(), this.actions.focusAgent(a.id)) }, icon('eye', 15))),
     )
     row.addEventListener('keydown', (e) => {
       if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return
@@ -543,6 +544,23 @@ export class Hud {
         ),
       )
     }
+    const far = this.state.paired.waiting()
+    const farRow = (id: string, agentId: string, chip: HTMLElement, text: string, t: number) => {
+      const a = this.state.person(agentId)
+      const peer = this.state.peerOf(agentId)
+      if (!a || !peer) return
+      rows.push(
+        h(
+          'button',
+          { class: 'inbox-row', 'data-focus-key': id, onclick: () => this.pickFar(agentId) },
+          portrait(a.look, 30),
+          h('div', { class: 'inbox-main' }, h('div', { class: 'inbox-name' }, a.name, chip, h('span', { class: 'chip chip-peer', style: `--peer:${peer.color}` }, peer.name)), h('div', { class: 'inbox-text' }, text)),
+          h('span', { class: 'inbox-time' }, timeAgo(t)),
+        ),
+      )
+    }
+    for (const r of far.requests) farRow(r.id, r.agentId, h('span', { class: 'chip chip-wait' }, r.kind === 'question' ? 'pergunta' : r.kind === 'plan' ? 'plano' : 'permissão'), r.title, r.createdAt)
+    for (const r of far.results) farRow(r.id, r.agentId, h('span', { class: r.isError ? 'chip chip-err' : 'chip chip-done' }, r.isError ? 'erro' : 'resultado'), r.text.slice(0, 90), r.createdAt)
     keepFocus(this.inbox, () =>
       this.inbox.replaceChildren(
         h('div', { class: 'inbox-head' }, 'Caixa de entrada'),
@@ -552,6 +570,13 @@ export class Hud {
     const all = [...this.inbox.querySelectorAll<HTMLElement>('.inbox-row')]
     const at = all.indexOf(document.activeElement as HTMLElement)
     rove(all, Math.max(0, at))
+  }
+
+  /** An item of a paired computer: its agent's window has everything to answer it. */
+  private pickFar(agentId: string): void {
+    if (this.inbox.contains(document.activeElement)) this.inboxBtn.focus()
+    this.hideInbox()
+    this.actions.openAgent(agentId)
   }
 
   private pick(agentId: string, itemId: string): void {

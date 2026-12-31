@@ -1,9 +1,13 @@
-import type { OfficeEvent, PairingOffer, Peer, PeerPatch, RemoteOffice, RemotePatch, RemoteState, TailnetDevice } from '@shared/types'
-import { applyPatch, cleanCode, emptyOffice, overcrowded, validCode, viewOffice, type OfficeSource } from '@shared/remote'
+import type { AttachmentInput, LogEntry, Look, OfficeEvent, PairingOffer, Peer, PeerPatch, RemoteOffice, RemotePatch, RemotePresence, RemoteState, TailnetDevice } from '@shared/types'
+import { applyPatch, cleanCode, emptyOffice, fromPeerId, overcrowded, toPeerId, validCode, viewOffice, type OfficeSource } from '@shared/remote'
+import { FAR_LIMITS, type FarCall, type FarReply } from '@shared/remote-calls'
+import { carryFiles } from '../attachments'
 import { log } from '../log'
+import { attachmentsSchema } from '../validate'
 import { pairWith, RemoteClient } from './client'
 import { RemoteHost } from './host'
-import { NO_VAULT, type RemoteStore } from './store'
+import { farCallSchema, farReplySchemas } from './schema'
+import { NO_VAULT, type PeerRecord, type RemoteStore } from './store'
 import { PEER_PORT, type Tailscale } from './tailscale'
 
 /**
@@ -29,9 +33,24 @@ export interface RemoteDeps {
   broadcast(e: OfficeEvent): void
   /** An agent over there needs an answer or finished: a system notification. */
   notify(title: string, body: string): void
+  /** Carries out what a paired computer asked here (commands.ts). Missing = it only looks. */
+  run?(peer: PeerRecord & { id: string }, call: FarCall): Promise<unknown>
+  /** An agent's log for a paired computer; null = not for it. */
+  log?(peer: PeerRecord & { id: string }, agentId: string): LogEntry[] | null
+  /** The player, as the other offices show them. */
+  me?(): { name: string; look: Look }
   platform?: string
   /** Dev and tests: listen on this local port and skip Tailscale altogether. */
   direct?: { port: number; devices: TailnetDevice[] }
+}
+
+/** Where the page says the player is. `floor` may be of a paired computer. */
+export type Standing = Omit<RemotePresence, 'name' | 'look'>
+
+const parseFiles = (raw: unknown): AttachmentInput[] => {
+  const files = attachmentsSchema.safeParse(raw)
+  if (!files.success) throw new Error('Anexos inválidos. Tente anexar de novo.')
+  return files.data
 }
 
 export class RemoteDesk {
@@ -54,12 +73,21 @@ export class RemoteDesk {
   private shownAt = 0
   private closed = false
   private announced = ''
+  /** Where the player stands, as the page last said. */
+  private at: Standing | null = null
+  /** The players of the paired computers: walking here (`guest`) or in their own office (`host`). */
+  private players = new Map<string, { guest: RemotePresence | null; host: RemotePresence | null }>()
+  /** The agent whose window is open, with its computer. */
+  private reading: { peer: string; id: string } | null = null
 
   constructor(private d: RemoteDeps) {
     const platform = d.platform ?? process.platform
     this.host = new RemoteHost({
       store: d.store,
-      view: (peer) => viewOffice(d.office(), peer.floors),
+      view: (peer) => viewOffice(d.office(), peer.floors, peer.level),
+      ...(d.run ? { run: d.run } : {}),
+      ...(d.log ? { log: d.log } : {}),
+      met: (peer, at) => this.met(peer, 'guest', at),
       ...(d.direct ? {} : { caller: (ip: string) => d.tailscale.mine(ip) }),
       platform,
       changed: () => {
@@ -140,8 +168,18 @@ export class RemoteDesk {
     }
     for (const id of want) {
       if (this.clients.has(id)) continue
-      const c = new RemoteClient(id, { store: this.d.store, platform: this.platform, awake: this.awake, patch: (peer, patch) => this.patch(peer, patch), changed: () => this.changed() })
+      const c = new RemoteClient(id, {
+        store: this.d.store,
+        platform: this.platform,
+        awake: this.awake,
+        patch: (peer, patch) => this.patch(peer, patch),
+        changed: () => this.changed(),
+        met: (peer, at) => this.met(peer, 'host', at && { ...at, floor: toPeerId(peer, at.floor) }),
+        log: (peer, news) => this.d.broadcast({ type: 'remote:log', log: { ...news, agentId: toPeerId(peer, news.agentId) } }),
+      })
       this.clients.set(id, c)
+      if (this.reading?.peer === id) c.follow(this.reading.id)
+      this.standIn(c)
       c.start()
     }
     this.queue = this.queue.then(() => this.door()).catch((err) => log.warn('Remoto: não consegui ajustar a porta:', err))
@@ -242,6 +280,9 @@ export class RemoteDesk {
   /** Every event of this office passes here; only the ones a paired computer could see wake the feed. */
   onEvent(e: OfficeEvent): void {
     switch (e.type) {
+      case 'agent:log':
+        return this.host.logged(e.agentId, e.entry)
+      case 'result:changes':
       case 'agent:upsert':
       case 'agent:removed':
       case 'permission:new':
@@ -288,6 +329,79 @@ export class RemoteDesk {
     if (recent.length >= NOTICES.n) return
     recent.push(now)
     this.d.notify(title, body)
+  }
+
+  // ---------- orders, logs and players ----------
+
+  /** An order of the page for an agent, a request, a result or a floor of a paired computer. */
+  async call(method: unknown, raw: unknown): Promise<unknown> {
+    const args = { ...(raw as Record<string, unknown> | null) }
+    let peer = ''
+    // Every id names its computer; the other side knows them without it.
+    for (const k of ['agentId', 'requestId', 'resultId', 'floor']) {
+      if (typeof args[k] !== 'string') continue
+      const far = fromPeerId(args[k])
+      if (!far) throw new Error('Isso não é de outro computador.')
+      peer = far.peer
+      args[k] = far.id
+    }
+    let bytes = 0
+    if (args.files !== undefined) {
+      const files = carryFiles(parseFiles(args.files), FAR_LIMITS.bytes)
+      args.files = files
+      bytes = files.reduce((n, f) => n + (f.dataBase64?.length ?? 0), 0)
+    }
+    const call = farCallSchema.safeParse({ method, args })
+    if (!call.success) throw new Error('Não consegui montar esse pedido. Confira o que você escreveu.')
+    const client = this.clients.get(peer)
+    if (!client) throw new Error('Esse computador não está conectado agora.')
+    const reply = farReplySchemas[call.data.method].safeParse(await client.ask(call.data, bytes))
+    if (!reply.success) throw new Error('O outro computador respondeu algo que não entendi. Atualize os dois.')
+    if (call.data.method !== 'hire') return reply.data
+    const hired = reply.data as FarReply['hire']
+    return { ...hired, agentId: toPeerId(peer, hired.agentId) }
+  }
+
+  /** The window of an agent over there opened (its log comes as `remote:log`), or closed. */
+  follow(agentId: string | null): void {
+    const far = agentId === null ? null : fromPeerId(agentId)
+    if (this.reading && this.reading.peer !== far?.peer) this.clients.get(this.reading.peer)?.follow(null)
+    this.reading = far
+    if (far) this.clients.get(far.peer)?.follow(far.id)
+  }
+
+  /** The player moved here, or to the floor of a paired computer. */
+  stand(at: Standing | null): void {
+    this.at = at
+    const me = at && !fromPeerId(at.floor) ? this.dressed(at) : null
+    this.host.stand(me)
+    for (const c of this.clients.values()) this.standIn(c)
+  }
+
+  /** Only the computer whose floor it is hears where on it. */
+  private standIn(c: RemoteClient): void {
+    const far = this.at && fromPeerId(this.at.floor)
+    c.stand(far?.peer === c.id && this.at ? this.dressed({ ...this.at, floor: far.id }) : null)
+  }
+
+  private dressed(at: Standing): RemotePresence | null {
+    const me = this.d.me?.()
+    return me ? { floor: at.floor, x: at.x, z: at.z, angle: at.angle, ...me } : null
+  }
+
+  /** The player of a paired computer was seen on one of the two sides; it is in one place only. */
+  private met(peer: string, where: 'guest' | 'host', at: RemotePresence | null): void {
+    const p = this.players.get(peer) ?? { guest: null, host: null }
+    if (!at && !p[where]) return
+    p[where] = at
+    if (p.guest || p.host) this.players.set(peer, p)
+    else this.players.delete(peer)
+    if (!this.closed) this.d.broadcast({ type: 'remote:presence', peerId: peer, presence: p.guest ?? p.host })
+  }
+
+  /** Where each of them is, for a page that just loaded. */
+  playersNow(): Record<string, RemotePresence> {
+    return Object.fromEntries([...this.players].map(([id, p]) => [id, (p.guest ?? p.host)!]))
   }
 
   // ---------- what the player does ----------

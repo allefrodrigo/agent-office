@@ -1,4 +1,5 @@
 import type { FloorView } from '@shared/remote'
+import type { RemoteLevel } from '@shared/types'
 import type { State } from '../../state'
 import { h, icon } from '../dom'
 import { cleanError } from '../modals'
@@ -6,6 +7,14 @@ import { watchersLine } from './text'
 
 // Two strips at the top: where you are, on a paired computer's floor (in its color), and who is
 // looking at this office, with the button that stops it.
+
+/** What you may do on the floor you stand on. */
+const THERE: Record<RemoteLevel, string> = {
+  off: 'A conexão caiu: isto é o que estava na tela.',
+  view: 'Só vendo.',
+  talk: 'Você pode conversar com os agentes.',
+  command: 'Você comanda daqui: N chama um agente.',
+}
 
 export interface RemoteRibbon {
   /** The floor on screen; null = one of this computer. */
@@ -34,7 +43,7 @@ export function mountRemoteRibbon(root: HTMLElement, state: State, actions: { go
     there.classList.toggle('hidden', !peer)
     if (peer && far) {
       there.style.setProperty('--peer', peer.color)
-      text(where, `Você está em ${peer.name}, no andar ${far.name}. ${peer.online ? 'Só vendo.' : 'A conexão caiu: isto é o que estava na tela.'}`)
+      text(where, `Você está em ${peer.name}, no andar ${far.name}. ${THERE[state.paired.level(peer.id)]}`)
     }
     const line = watchersLine(state.remote.peers)
     seen.classList.toggle('hidden', !line)

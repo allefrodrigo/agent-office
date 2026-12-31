@@ -103,6 +103,11 @@ export interface AgentSummary {
    * the floor, the cost book and the tickets keep counting it there.
    */
   worktree?: WorktreeInfo
+  /**
+   * This conversation took orders from a paired computer. Until it is cleared, its office tools stop at
+   * its own floor's board: no bots, no meetings, no other floor (main/tickets.ts, toolsFor).
+   */
+  afar?: boolean
   /** Git branch of the folder the agent works in, read every few seconds. Missing = not a git repo. */
   git?: GitBranch
 }

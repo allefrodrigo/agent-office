@@ -311,7 +311,7 @@ describe('ver o outro escritório', () => {
   })
 
   it('mensagem fora do contrato fecha a conexão sem chegar à tela', async () => {
-    const { pc, mac, id, host } = await paired({ view: () => ({ floors: [{ id: 'loja', name: 'x', logo: 'javascript:alert(1)' }], squads: [], agents: [], requests: [], results: [] }) })
+    const { pc, mac, id, host } = await paired({ view: () => ({ floors: [{ id: 'loja', name: 'x', logo: 'javascript:alert(1)' }], squads: [], agents: [], requests: [], results: [], level: 'view', closed: [] }) })
     const { client, patches } = look(mac, id)
     await until(() => client.link === 'offline')
     expect(patches).toEqual([])
@@ -397,9 +397,33 @@ describe('limites de quem já está pareado', () => {
     expect(most).toBeLessThan(2 * 1024 * 1024)
   })
 
+  it('convidado que só pede e não lê as respostas é desligado', async () => {
+    const { pc, mac, port, host, id } = await paired({ run: async () => ({ text: 'x'.repeat(200_000), isError: false }) })
+    void id
+    pc.update(pc.peers()[0].id, { level: 'talk' })
+    const s = await call(port)
+    const w = new Wire(s)
+    const session = await greet(w, 'guest', 'open')
+    w.send({ ...prove(session, 'guest', mac.me()), name: 'Mac', platform: 'darwin' })
+    expect(await w.nextMessage(3_000)).toMatchObject({ ok: true })
+    s.pause()
+    w.send({ t: 'ready' })
+    const guests = (host as unknown as { guests: Set<{ wire: Wire }> }).guests
+    await until(() => host.watching(pc.peers()[0].id))
+    const line = [...guests][0].wire
+    let most = 0
+    for (let n = 0; n < 140 && !line.closed; n++) {
+      w.send({ t: 'call', id: `p${n}`.padEnd(12, 'x'), call: { method: 'result', args: { resultId: 'x2' } } })
+      await new Promise((r) => setTimeout(r, 2))
+      most = Math.max(most, line.backlog)
+    }
+    await until(() => line.closed)
+    expect(most).toBeLessThan(12 * 1024 * 1024)
+  })
+
   it('anfitrião que manda mensagens demais é desligado e espera para voltar', async () => {
     let n = 0
-    const { mac, id, host } = await paired({ view: () => ({ floors: [{ id: 'loja', name: `n${n++}` }], squads: [], agents: [], requests: [], results: [] }) })
+    const { mac, id, host } = await paired({ view: () => ({ floors: [{ id: 'loja', name: `n${n++}` }], squads: [], agents: [], requests: [], results: [], level: 'view', closed: [] }) })
     const { client, patches } = look(mac, id)
     await until(() => patches.length === 1)
     for (let i = 0; i < 2_000; i++) (host as unknown as { flush(): void }).flush()
@@ -514,7 +538,7 @@ describe('quem não foi convidado', () => {
     await until(() => client.link === 'online', 1_500)
   })
 
-  it('convidado que tenta mandar um comando cai', async () => {
+  it('convidado que manda um pedido fora do contrato cai', async () => {
     const { mac, port } = await paired()
     const w = new Wire(await call(port))
     const session = await greet(w, 'guest', 'open')

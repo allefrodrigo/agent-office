@@ -35,7 +35,8 @@ import type {
   AtaBlock,
   WhisperModelsInfo,
 } from './meetings'
-import type { PairingOffer, PeerPatch, RemoteOffice, RemotePatch, RemoteState, TailnetDevice } from './remote'
+import type { PairingOffer, PeerPatch, RemoteLog, RemoteOffice, RemotePatch, RemotePresence, RemoteState, TailnetDevice } from './remote'
+import type { FarArgs, FarMethod, FarReply } from '../remote-calls'
 import type { DelegateTarget, Ticket, TicketDraft, TicketPatch, TicketStatus } from './tickets'
 import type { AutomationDraft, Bot, BotDraft, BotEventTrigger, BotSpend, BotTriggerDraft, Channel, ChannelDraft, ThreadHit, ThreadItem, ThreadPage } from './bots'
 import type {
@@ -127,6 +128,8 @@ export interface OfficeState {
   remote: RemoteState
   /** What each paired computer shows, by Peer.id; every id already carries the computer. */
   offices: Record<string, RemoteOffice>
+  /** Where the player of each paired computer is, by Peer.id. */
+  visitors: Record<string, RemotePresence>
   /** AGENT_OFFICE_TOUR=1: the guided tour opens even if the player has seen it. */
   forceTour?: boolean
   /** AGENT_OFFICE_DEMO=1|crm: the CRM shows with its demo data even with "CRM (prévia)" off (nothing is saved). */
@@ -243,6 +246,12 @@ export type OfficeEvent =
   | { type: 'remote'; remote: RemoteState }
   /** Escritórios pareados: what changed in the office of a paired computer. null = nothing to show any more. */
   | { type: 'remote:office'; peerId: string; patch: RemotePatch | null }
+  /** Escritórios pareados: the log of the agent whose window is open (its id carries the computer). */
+  | { type: 'remote:log'; log: RemoteLog }
+  /** Escritórios pareados: where the player of a paired computer is. null = on no floor of this screen. */
+  | { type: 'remote:presence'; peerId: string; presence: RemotePresence | null }
+  /** Escritórios pareados: a paired computer did something here; the line for the player. */
+  | { type: 'remote:did'; peerId: string; text: string }
 
 /** window.onerror / unhandledrejection, as the page reports them to the log. */
 export interface RendererError {
@@ -273,6 +282,12 @@ export interface OfficeAPI {
   remoteRename(name: string): Promise<void>
   /** Tries the computers that are not connected again, now. */
   remoteRetry(): Promise<void>
+  /** An order for another office; its ids carry the computer. The other side checks everything again. */
+  farCall<M extends FarMethod>(method: M, args: FarArgs[M]): Promise<FarReply[M]>
+  /** The agent whose log this window follows; null = none. The log comes as `remote:log`. */
+  farWatch(agentId: string | null): void
+  /** Where the player stands, for the paired computers; null = nowhere they could see. */
+  presence(at: Omit<RemotePresence, 'name' | 'look'> | null): void
   getState(): Promise<OfficeState>
   getLog(agentId: string): Promise<LogEntry[]>
   /** The log of one subagent of the agent (running or recently ended); [] when unknown. */

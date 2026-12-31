@@ -69,6 +69,7 @@ import { registerCrmIpc } from './ipc/crm'
 import { registerCrmServerIpc } from './ipc/crm-server'
 import { registerRemoteIpc } from './ipc/remote'
 import { RemoteDesk } from './remote'
+import { RemoteCommands } from './remote/commands'
 import { RemoteStore } from './remote/store'
 import { Tailscale } from './remote/tailscale'
 import { registerCrmWhatsappIpc, type CrmWhatsapp } from './ipc/crm-whatsapp'
@@ -613,13 +614,23 @@ app.whenReady().then(async () => {
   if (process.env.AGENT_OFFICE_SHOTS || process.env.AGENT_OFFICE_BENCH) quit.allow()
 
   // Escritórios pareados: another computer of the player sees the floors chosen here, and this
-  // one shows its floors. What comes from it goes to the page only: no bot, routine or cost book hears it.
+  // one shows its floors. What it shows goes to the page only: no bot, routine or cost book hears it.
+  // Its orders go through commands.ts, which checks each one again.
+  const commands = new RemoteCommands({
+    manager,
+    settings: () => store.settings,
+    acked: () => updateBadge(),
+    did: (peerId, text) => broadcast({ type: 'remote:did', peerId, text }),
+  })
   const remoteDesk = new RemoteDesk({
     store: new RemoteStore(app.getPath('userData')),
     tailscale: new Tailscale(),
     office: () => ({ projects: store.settings.projects, squads, agents: manager.list(), requests: manager.pendingRequests(), results: manager.pendingResults() }),
     broadcast,
     notify: (title, body) => notify(store, title, body),
+    run: (peer, call) => commands.run(peer, call),
+    log: (peer, agentId) => commands.log(peer, agentId),
+    me: () => ({ name: store.settings.playerName, look: store.settings.playerLook }),
     direct: remoteDirect(),
   })
   remote = remoteDesk

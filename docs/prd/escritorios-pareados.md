@@ -123,7 +123,8 @@ O anfitrião escolhe um nível para cada mestre:
 
 Em todo nível, **nunca** pela rede:
 
-- `!comando` e terminal;
+- `!comando`, `/comando` e terminal;
+- `@arquivo` de fora da pasta do agente;
 - modo "Sem pedir nada", nem falar com um agente que já está nele;
 - pasta fora dos andares do anfitrião;
 - "Sempre permitir": à distância existe só "Permitir" e "Negar";

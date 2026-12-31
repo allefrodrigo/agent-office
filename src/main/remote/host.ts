@@ -1,12 +1,15 @@
-import { randomInt } from 'node:crypto'
+import { randomInt, randomUUID } from 'node:crypto'
 import { createServer, type Server, type Socket } from 'node:net'
-import { CODE_ALPHABET, CODE_LENGTH, diffOffice } from '@shared/remote'
-import type { PairingOffer, RemoteOffice } from '@shared/types'
+import type { z } from 'zod'
+import { CODE_ALPHABET, CODE_LENGTH, diffOffice, farEntry } from '@shared/remote'
+import { allows, FAR_LEVEL, FEATURES, type FarCall } from '@shared/remote-calls'
+import type { LogEntry, PairingOffer, RemoteOffice, RemotePresence } from '@shared/types'
 import { log } from '../log'
+import { Refusal } from './commands'
 import { guestAuthSchema, guestMessageSchema, pairAuthSchema } from './schema'
 import type { PeerRecord, RemoteStore } from './store'
 import type { Who } from './tailscale'
-import { codeKey, codeProof, greet, GUEST_LIMIT, HANDSHAKE_MS, prove, proven, sameProof, Wire, WireFault, type Identity, type Session } from './wire'
+import { CALL_LIMIT, codeKey, codeProof, greet, GUEST_LIMIT, HANDSHAKE_MS, prove, proven, sameProof, Wire, WireFault, type Identity, type Session } from './wire'
 
 /**
  * The doorman of a paired office. Listens on 127.0.0.1 only; the tailnet reaches it through
@@ -33,8 +36,19 @@ const MAX_NAMELESS = 32
 const MAX_LOOKUPS = 16
 /** A guest with this much still to read gets no more news; after a minute like that, it is out. */
 const BACKLOG = { bytes: 1024 * 1024, ms: 60_000 }
-/** A guest only pings: more than this in a window is not a guest. */
-const MAX_MESSAGES = { n: 60, ms: 10_000 }
+/** Answers do not wait for the news to be read, so a guest that only asks and never reads is out here: an office at its largest, and some answers. */
+const MAX_UNREAD = 8 * 1024 * 1024
+/** Orders whose failure the player can fix: git and the attachments say what is wrong. Any other says only that it failed. */
+const EXPLAINED: ReadonlySet<FarCall['method']> = new Set(['send', 'commit'])
+/** A guest pings, walks around (5 a second at most) and gives a few orders: more than this in a window is not a guest. */
+const MAX_MESSAGES = { n: 150, ms: 10_000 }
+/** What a guest may send, in bytes: the pool takes a few messages with files; it fills up again slowly. */
+const MAX_BYTES = { pool: 3 * CALL_LIMIT, perSecond: 1024 * 1024 }
+/** Orders of one computer being carried out at once, and answers kept in case it asks again. */
+const MAX_CALLS = 8
+const MAX_ANSWERS = 200
+/** Log lines waiting for a guest that is slow to read; past it, the log starts over. */
+const MAX_LINES = 300
 
 const PROXY_V2 = Buffer.from('0d0a0d0a000d0a515549540a', 'hex')
 
@@ -67,17 +81,34 @@ export interface HostDeps {
   changed(): void
   /** A new pairing was saved. */
   paired?(): void
+  /** Carries out an order of a paired computer, or throws a Refusal. Missing = this office takes none. */
+  run?(peer: PeerRecord & { id: string }, call: FarCall): Promise<unknown>
+  /** The log of an agent for this computer; null = not for it. */
+  log?(peer: PeerRecord & { id: string }, agentId: string): LogEntry[] | null
+  /** Where its player stands in this office; null = it left. */
+  met?(peer: string, at: RemotePresence | null): void
   now?(): number
 }
+
+type Answer = { ok: true; value: unknown } | { ok: false; error: string }
 
 interface Guest {
   peer: string
   wire: Wire
   ready: boolean
   sent: RemoteOffice | null
+  /** What its app understands (FEATURES). */
+  features: number
+  /** The agent whose log it follows, and the lines it did not get yet; null = the whole log goes first. */
+  reads: string | null
+  lines: LogEntry[] | null
+  /** It knows the player here is on one of its floors. */
+  sees: boolean
   /** Since when it has too much to read (ms). */
   behind?: number
 }
+
+type GuestMessage = z.infer<typeof guestMessageSchema>
 
 interface Caller {
   ip?: string
@@ -109,6 +140,12 @@ export class RemoteHost {
   /** Pairings accepted and still being written down on both sides. */
   private settling = 0
   private offerTimer: NodeJS.Timeout | null = null
+  private readonly boot = randomUUID()
+  /** Orders by computer and id. It outlives the line: the same order sent again gets the same answer, not a second run. */
+  private answers = new Map<string, Map<string, Promise<Answer>>>()
+  private running = new Map<string, number>()
+  /** Where the player of this office is. */
+  private me: RemotePresence | null = null
 
   constructor(private d: HostDeps) {}
 
@@ -159,6 +196,7 @@ export class RemoteHost {
 
   /** The pairing or what it may see changed: an open connection starts over (or does not come back). */
   drop(peer: string): void {
+    this.answers.delete(peer)
     for (const g of [...this.guests]) if (g.peer === peer) g.wire.sendLast({ t: 'bye', gone: true })
   }
 
@@ -264,17 +302,26 @@ export class RemoteHost {
     // Read again: the player may have undone the pairing meanwhile.
     const peer = this.d.store.peer(known.id)
     const ok = !!peer && peer.level !== 'off' && !this.d.store.paused
-    const hello = { ...prove(session, 'host', me), name: this.d.store.name, platform: this.d.platform, ok }
+    const hello = { ...prove(session, 'host', me), name: this.d.store.name, platform: this.d.platform, ok, features: FEATURES, boot: this.boot }
     if (!ok) return wire.sendLast(hello)
     if (msg.data.name !== peer.name || msg.data.platform !== peer.platform) this.d.store.update(peer.id, { name: msg.data.name, platform: msg.data.platform })
-    wire.limit = GUEST_LIMIT
     this.strangers.delete(wire)
-    const guest: Guest = { peer: peer.id, wire, ready: false, sent: null }
+    const guest: Guest = { peer: peer.id, wire, ready: false, sent: null, features: msg.data.features, reads: null, lines: null, sees: false }
+    this.measure(guest, peer)
+    let bytes = MAX_BYTES.pool
+    let bytesAt = this.now()
+    wire.afford = (size) => {
+      const now = this.now()
+      bytes = Math.min(MAX_BYTES.pool, bytes + ((now - bytesAt) / 1_000) * MAX_BYTES.perSecond) - size
+      bytesAt = now
+      return bytes >= 0
+    }
     // The same computer again: its old line is a leftover of a dropped network.
     for (const g of [...this.guests]) if (g.peer === peer.id) g.wire.close()
     this.guests.add(guest)
     wire.onClose(() => {
       this.guests.delete(guest)
+      if (!this.watching(peer.id)) this.d.met?.(peer.id, null)
       log.info(`Remoto: ${peer.id.slice(0, 6)} deixou de ver este escritório`)
       this.d.changed()
     })
@@ -291,11 +338,117 @@ export class RemoteHost {
       if (m.data.t === 'ready' && !guest.ready) {
         guest.ready = true
         this.flush()
-      }
+        this.show(guest)
+      } else if (guest.ready) this.hear(guest, m.data)
     })
     wire.send(hello)
     this.keepAlive()
     this.d.changed()
+  }
+
+  /** Files only come from a computer that may talk. */
+  private measure(g: Guest, peer: PeerRecord): void {
+    g.wire.limit = allows(peer.level, 'talk') ? CALL_LIMIT : GUEST_LIMIT
+  }
+
+  private hear(g: Guest, m: GuestMessage): void {
+    const peer = this.d.store.peer(g.peer)
+    if (!peer || peer.level === 'off' || this.d.store.paused) return
+    if (m.t === 'me') this.d.met?.(peer.id, m.at && peer.floors.includes(m.at.floor) ? m.at : null)
+    else if (m.t === 'watch') {
+      g.reads = m.agentId
+      g.lines = null
+      this.poke()
+    } else if (m.t === 'call') {
+      if (g.wire.backlog > MAX_UNREAD) g.wire.close()
+      else void this.order(g, peer, m.id, m.call)
+    }
+  }
+
+  // ---------- orders ----------
+
+  private async order(g: Guest, peer: PeerRecord & { id: string }, id: string, call: FarCall): Promise<void> {
+    let known = this.answers.get(peer.id)
+    if (!known) this.answers.set(peer.id, (known = new Map()))
+    let answer = known.get(id)
+    if (!answer) {
+      answer = this.carryOut(peer, call)
+      known.set(id, answer)
+      // Oldest first.
+      while (known.size > MAX_ANSWERS) known.delete(known.keys().next().value!)
+      // The ones that only read are long, and doing them again is free.
+      const reads = call.method === 'result' || call.method === 'diff'
+      if (reads) void answer.then(() => known.delete(id))
+    }
+    const a = await answer
+    // The line may be a new one by now: whoever asked last gets it.
+    const line = g.wire.closed ? [...this.guests].find((x) => x.peer === peer.id && x.ready) : g
+    line?.wire.send(a.ok ? { t: 'reply', id, ok: true, value: a.value } : { t: 'refusal', id, error: a.error })
+  }
+
+  private async carryOut(peer: PeerRecord & { id: string }, call: FarCall): Promise<Answer> {
+    const who = peer.id.slice(0, 6)
+    const busy = this.running.get(peer.id) ?? 0
+    if (busy >= MAX_CALLS) return { ok: false, error: 'O outro computador ainda está fazendo o que você pediu. Espere um pouco.' }
+    this.running.set(peer.id, busy + 1)
+    try {
+      if (!this.d.run) throw new Refusal('Este computador não recebe comandos.')
+      const value = await this.d.run(peer, call)
+      // Who did what, never what was in it.
+      if (FAR_LEVEL[call.method] === 'command' || call.method === 'send') log.info(`Remoto: ${who} pediu ${call.method}: feito`)
+      return { ok: true, value }
+    } catch (err) {
+      const known = err instanceof Refusal
+      // The reason of a message that failed names its files, so it stays out of the log.
+      log.warn(`Remoto: ${who} pediu ${call.method}: ${known ? 'recusado' : 'falhou'}`, ...(known || call.method === 'send' ? [] : [err]))
+      const why = known || EXPLAINED.has(call.method) ? (err instanceof Error ? err.message : String(err)).slice(0, 900) : ''
+      return { ok: false, error: why || 'Não deu certo no outro computador.' }
+    } finally {
+      this.running.set(peer.id, (this.running.get(peer.id) ?? 1) - 1)
+    }
+  }
+
+  // ---------- the player of this office, and the logs ----------
+
+  /** The player here moved. Each guest only hears of floors it may see. */
+  stand(at: RemotePresence | null): void {
+    this.me = at
+    for (const g of this.guests) this.show(g)
+  }
+
+  private show(g: Guest): void {
+    if (!g.ready || g.features < 2 || g.wire.backlog > BACKLOG.bytes) return
+    const peer = this.d.store.peer(g.peer)
+    const at = this.me && peer && peer.level !== 'off' && !this.d.store.paused && peer.floors.includes(this.me.floor) ? this.me : null
+    if (!at && !g.sees) return
+    g.sees = !!at
+    g.wire.send({ t: 'me', at })
+  }
+
+  /** A new line in an agent's log; it goes with the next news, to whoever has that agent open. */
+  logged(agentId: string, entry: LogEntry): void {
+    let any = false
+    for (const g of this.guests) {
+      if (g.reads !== agentId) continue
+      any = true
+      if (!g.lines) continue
+      if (g.lines.length >= MAX_LINES) g.lines = null
+      else g.lines.push(farEntry(entry))
+    }
+    if (any) this.poke()
+  }
+
+  private flushLog(g: Guest, peer: PeerRecord & { id: string }): void {
+    if (!g.reads || (g.lines && !g.lines.length)) return
+    const all = this.d.log?.(peer, g.reads) ?? null
+    if (!all) {
+      // Out of its sight now, or never was: the window over there stays empty.
+      g.reads = null
+      g.lines = null
+      return
+    }
+    g.wire.send({ t: 'log', log: g.lines ? { agentId: g.reads, entries: g.lines } : { agentId: g.reads, full: true, entries: all } })
+    g.lines = []
   }
 
   private proved(wire: Wire): void {
@@ -407,11 +560,16 @@ export class RemoteHost {
         }
         continue
       }
+      // Before it hears of the new level: its next message may already use it.
+      this.measure(g, peer)
       const next = this.d.view(peer)
       const patch = diffOffice(g.sent, next)
-      if (!patch) continue
-      g.sent = next
-      g.wire.send({ t: 'patch', patch })
+      if (patch) {
+        g.sent = next
+        g.wire.send({ t: 'patch', patch })
+        if (patch.floors) this.show(g)
+      }
+      this.flushLog(g, peer)
     }
   }
 

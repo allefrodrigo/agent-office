@@ -1,7 +1,7 @@
 # Plano de implementação — Escritórios pareados
 
 - **Spec:** [escritorios-pareados.md](escritorios-pareados.md)
-- **Status:** fases 0 e 1 prontas. A fase 1 foi provada entre um Mac e um PC com Windows em 2026-12-31. Falta o que está em "Ainda sem prova".
+- **Status:** fases 0, 1 e 2 prontas, e os bonecos (EP-12) da fase 3. A fase 1 foi provada entre um Mac e um PC com Windows em 2026-12-31. A fase 2 foi provada entre dois escritórios no mesmo Mac, com agentes de verdade. Falta o que está em "Ainda sem prova".
 
 ## Como ler
 
@@ -104,6 +104,8 @@ Contar eventos e bytes por segundo com 8 agentes trabalhando, no modo demo e num
 
 ## Fase 2 — Comandar
 
+> Pronta em 2026-12-31. O que mudou no caminho está no [ADR 0026](../adr/0026-ordens-entre-dois-escritorios.md). "Descartar" ficou só no computador do agente.
+
 ### EP-07 · Comandos com prefixo
 
 - **Conteúdo:** o roteador envia `call`. O anfitrião confere nível e andar, recusa repetição e chama o `AgentManager`.
@@ -131,7 +133,7 @@ Contar eventos e bytes por segundo com 8 agentes trabalhando, no modo demo e num
 
 ## Fase 3 — Conviver
 
-- **EP-12 · Bonecos:** presença nos dois sentidos, movimento suave, some 10 s depois da queda.
+- **EP-12 · Bonecos (pronto):** presença nos dois sentidos, movimento suave, some quando a conexão cai.
 - **EP-13 · Tickets:** delegar um ticket do Mac a um agente do PC. O relatório volta ao ticket, também depois de uma queda.
 - **EP-14 · Mesmo projeto:** reconhecer pelo `origin`, avisar de commits não enviados ou atrasados.
 - **EP-15 · PR à distância:** `git push` e `gh pr create` no anfitrião, com confirmação no mestre. Atualizar o README e o guia.
@@ -150,7 +152,7 @@ O teste real achou dois defeitos que o teste em um computador só não mostrava,
 - O Windows ignora a chamada a uma porta fechada, em vez de recusar. O app dizia "Fora do ar" com o PC ligado. Agora pergunta ao Tailscale.
 - Desfazer o pareamento fecha a porta logo em seguida, e o outro lado ficava com os andares por 20 s, dizendo "App fechado". Agora a despedida diz que acabou.
 
-**Ainda sem prova:** queda do Wi-Fi, PC dormindo, reinício do PC, chave do Tailscale vencida, tailnet sem HTTPS, troca de usuário no Windows.
+**Ainda sem prova:** ordens entre o Mac e o PC pela rede de verdade, queda do Wi-Fi, PC dormindo, reinício do PC, chave do Tailscale vencida, tailnet sem HTTPS, troca de usuário no Windows.
 
 ## Teste nas duas máquinas
 

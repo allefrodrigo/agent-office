@@ -255,9 +255,11 @@ describe('o que a tela diz', () => {
   })
 
   it('quem está vendo, tempo do código e número do andar', () => {
-    expect(watchersLine([{ name: 'Mac', watching: false }])).toBeNull()
-    expect(watchersLine([{ name: 'Mac', watching: true }])).toBe('Mac está vendo este escritório')
-    expect(watchersLine(['A', 'B', 'C'].map((name) => ({ name, watching: true })))).toBe('A, B e C estão vendo este escritório')
+    expect(watchersLine([{ name: 'Mac', watching: false, level: 'command' }])).toBeNull()
+    expect(watchersLine([{ name: 'Mac', watching: true, level: 'view' }])).toBe('Mac está vendo este escritório')
+    expect(watchersLine([{ name: 'Mac', watching: true, level: 'command' }])).toBe('Mac está vendo este escritório e pode comandar')
+    expect(watchersLine(['A', 'B', 'C'].map((name) => ({ name, watching: true, level: 'view' as const })))).toBe('A, B e C estão vendo este escritório')
+    expect(watchersLine([{ name: 'A', watching: true, level: 'view' }, { name: 'B', watching: true, level: 'command' }])).toBe('A e B estão vendo este escritório. B pode comandar')
     expect(countdown(65_000, 0)).toBe('1:05')
     expect(countdown(0, 5)).toBe('0:00')
     const ids = ['peer:a:terreo', 'peer:a:x', 'peer:a:y']

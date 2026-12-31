@@ -60,6 +60,7 @@ export function registerAppIpc(ctx: IpcContext): void {
     caffeineAwake: caffeine.awake,
     remote: remote.state(),
     offices: remote.officesNow(),
+    visitors: remote.playersNow(),
     forceTour: process.env.AGENT_OFFICE_TOUR === '1',
     forceCrm: process.env.AGENT_OFFICE_DEMO === '1' || process.env.AGENT_OFFICE_DEMO === 'crm',
   }))

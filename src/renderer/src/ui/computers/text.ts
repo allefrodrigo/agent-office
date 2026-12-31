@@ -1,6 +1,6 @@
 import { fromPeerId } from '@shared/remote'
 import { GROUND_FLOOR_ID } from '@shared/meeting-map'
-import type { Peer, PeerLink, TailscaleInfo } from '@shared/types'
+import type { Peer, PeerLink, RemoteLevel, TailscaleInfo } from '@shared/types'
 
 // What the pairing screens say, in one place (Configurações → Computadores, the elevator and the ribbon).
 
@@ -22,6 +22,24 @@ export const LINK: Record<PeerLink, { dot: string; label: string; help?: string 
   denied: { dot: 'error', label: 'Sem permissão', help: 'O outro computador desligou o seu acesso ou desfez o pareamento. Libere por lá, ou esqueça e pareie de novo.' },
   outdated: { dot: 'error', label: 'Versões diferentes', help: 'Atualize o Agent Office nos dois computadores.' },
 }
+
+/** What a paired computer may do in this office, from nothing to everything. `warn` = asked before it goes up to this. */
+export const LEVELS: { value: RemoteLevel; label: string; hint: string; warn?: string }[] = [
+  { value: 'off', label: 'Nada', hint: 'Não vê este escritório.' },
+  { value: 'view', label: 'Só ver', hint: 'Vê os agentes dos andares marcados: o que fazem, o que perguntam e o que entregam.' },
+  {
+    value: 'talk',
+    label: 'Conversar',
+    hint: 'Também lê a conversa dos agentes, manda mensagens e arquivos, e interrompe.',
+    warn: 'Quem conversa com um agente pode fazê-lo mexer nos arquivos e rodar comandos aqui, até onde a permissão dele deixa.',
+  },
+  {
+    value: 'command',
+    label: 'Comandar',
+    hint: 'Também chama e dispensa agentes, responde às permissões, lê as mudanças e faz commit.',
+    warn: 'Quem estiver nele roda código neste computador como se fosse você: chama agentes nos andares marcados e aprova o que eles pedem.',
+  },
+]
 
 /** Shown here by choice and still out: the page crashed with these floors on it (RemoteDesk.pageCrashed). */
 export const RESTING = 'A janela caiu com estes andares na tela, então eles ficaram fora. Clique em Tentar agora para trazê-los de volta.'
@@ -49,12 +67,17 @@ export function farFloorLabel(floorId: string, siblings: string[]): string {
   return String(siblings.filter((id) => own(id) !== GROUND_FLOOR_ID).indexOf(floorId) + 1)
 }
 
-/** "Notebook está vendo este escritório"; null when nobody is. */
-export function watchersLine(peers: Pick<Peer, 'name' | 'watching'>[]): string | null {
-  const names = peers.filter((p) => p.watching).map((p) => p.name)
-  if (!names.length) return null
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`
-  return `${list} ${names.length === 1 ? 'está' : 'estão'} vendo este escritório`
+const listed = (names: string[]) => (names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} e ${names.at(-1)}`)
+
+/** "Notebook está vendo este escritório", and which of them also command it; null when nobody is there. */
+export function watchersLine(peers: Pick<Peer, 'name' | 'watching' | 'level'>[]): string | null {
+  const here = peers.filter((p) => p.watching)
+  if (!here.length) return null
+  const line = `${listed(here.map((p) => p.name))} ${here.length === 1 ? 'está' : 'estão'} vendo este escritório`
+  const bosses = here.filter((p) => p.level === 'command')
+  if (!bosses.length) return line
+  if (bosses.length === here.length) return `${line} e ${here.length === 1 ? 'pode' : 'podem'} comandar`
+  return `${line}. ${listed(bosses.map((p) => p.name))} ${bosses.length === 1 ? 'pode' : 'podem'} comandar`
 }
 
 /** "4:07" until `until`; "0:00" once it passed. */

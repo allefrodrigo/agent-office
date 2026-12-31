@@ -17,8 +17,10 @@ import { createCipheriv, createDecipheriv, createHash, createHmac, createPublicK
 export const PROTOCOL = 1
 /** Before the other side proved who it is, a frame is tiny. */
 export const HELLO_LIMIT = 4 * 1024
-/** What a guest may send: pings and small requests. */
+/** What a guest that only looks may send: pings and where its player is. */
 export const GUEST_LIMIT = 64 * 1024
+/** What a guest that may talk sends: a message with its files (FAR_LIMITS.bytes, in base64). */
+export const CALL_LIMIT = 12 * 1024 * 1024
 /** What a host may send: the whole office with its logos. */
 export const HOST_LIMIT = 16 * 1024 * 1024
 export const HANDSHAKE_MS = 5_000
@@ -65,7 +67,7 @@ export class Wire {
   /** Set while something is expected before the first frame; returns what is left, or null to wait. */
   private before: ((b: Buffer) => Buffer | null) | null = null
   private closers = new Set<() => void>()
-  /** When the last frame arrived (ms). */
+  /** When something last arrived (ms); half of a big message counts, or a slow network would cut it. */
   heardAt = Date.now()
   /** The other side broke the rules (a frame too big, one that does not open or parse, one nobody would take). */
   broken = false
@@ -122,6 +124,7 @@ export class Wire {
   feed(d: Buffer): void {
     if (this.dead) return
     this.keep(d)
+    this.heardAt = Date.now()
     if (this.held < this.need) return
     let buf = this.chunks.length === 1 ? this.chunks[0] : Buffer.concat(this.chunks)
     this.chunks = []
@@ -139,7 +142,6 @@ export class Wire {
       if (buf.length < this.need || buf.length < 4) return this.keep(buf)
       const frame = buf.subarray(4, this.need)
       buf = buf.subarray(this.need)
-      this.heardAt = Date.now()
       if (this.reader) this.deliver(frame)
       else if (this.waiter) {
         const w = this.waiter

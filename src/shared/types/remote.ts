@@ -1,11 +1,30 @@
 // Escritórios pareados: what one Agent Office shows to another (docs/prd/escritorios-pareados.md).
 
-import type { AgentSummary } from './agents'
-import type { PermissionRequest } from './conversation'
+import type { AgentSummary, Look } from './agents'
+import type { AskQuestion, LogEntry, PermissionRequest } from './conversation'
 import type { SquadInfo } from './squads'
 
-/** What a paired computer may do in this office. Phase 1 only shows; talking and commanding come later. */
-export type RemoteLevel = 'off' | 'view'
+/**
+ * What a paired computer may do in this office, each one on top of the last:
+ * view = see the floors; talk = read an agent's log, message it and stop it;
+ * command = hire, answer permissions, commit and dismiss. It is only ever raised on this computer's own screen.
+ */
+export type RemoteLevel = 'off' | 'view' | 'talk' | 'command'
+
+/** What a request asks, for a computer that may answer it. Texts are for reading: nothing here is run. */
+export interface RemoteAsk {
+  toolName: string
+  /** The command, the diff or the content, as text. */
+  detail: string
+  /** `detail` or the plan did not fit: it can only be denied from afar. */
+  cut?: boolean
+  questions?: AskQuestion[]
+  plan?: string
+  reason?: string
+  context?: string
+  /** A helper of the agent asked; what it is doing, or ''. */
+  subagent?: string
+}
 
 /** A floor as another computer sees it: never the folder. */
 export interface RemoteFloor {
@@ -17,13 +36,14 @@ export interface RemoteFloor {
   uniform?: boolean
 }
 
-/** A permission request, without the command or the files: answering is up to its own computer. */
+/** A permission request. The command and the files only go to a computer that may answer (`ask`). */
 export interface RemoteRequest {
   id: string
   agentId: string
   kind: PermissionRequest['kind']
   title: string
   createdAt: number
+  ask?: RemoteAsk
 }
 
 export interface RemoteResult {
@@ -32,6 +52,8 @@ export interface RemoteResult {
   text: string
   isError: boolean
   createdAt: number
+  /** The files it changed, for a computer that may talk. The list itself comes on request. */
+  changes?: { count: number; committed?: string; discarded?: boolean }
 }
 
 /** The part of an office another computer sees. An agent's `cwd` and `project` are both its RemoteFloor.id. */
@@ -41,6 +63,10 @@ export interface RemoteOffice {
   agents: AgentSummary[]
   requests: RemoteRequest[]
   results: RemoteResult[]
+  /** What this computer may do there. */
+  level: RemoteLevel
+  /** Agents that take no orders from afar: bots, and whoever runs without asking anything. */
+  closed: string[]
 }
 
 /** What changed in a RemoteOffice since the last message. */
@@ -56,6 +82,26 @@ export interface RemotePatch {
   /** The whole list, when it changed. */
   requests?: RemoteRequest[]
   results?: RemoteResult[]
+  level?: RemoteLevel
+  closed?: string[]
+}
+
+/** Where a player stands. `floor` is a RemoteFloor.id of the office it is in. */
+export interface RemotePresence {
+  floor: string
+  x: number
+  z: number
+  /** Direction it faces (0 = +z). */
+  angle: number
+  name: string
+  look: Look
+}
+
+/** News of the log of the agent whose window is open. `full` = it starts over. */
+export interface RemoteLog {
+  agentId: string
+  full?: boolean
+  entries: LogEntry[]
 }
 
 /**

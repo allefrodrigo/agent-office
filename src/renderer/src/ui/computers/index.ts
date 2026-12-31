@@ -1,12 +1,13 @@
 import { cleanCode, CODE_LENGTH, formatCode, validCode } from '@shared/remote'
 import { GROUND_FLOOR_ID } from '@shared/meeting-map'
-import type { Peer, TailnetDevice } from '@shared/types'
+import { allows } from '@shared/remote-calls'
+import type { Peer, RemoteLevel, TailnetDevice } from '@shared/types'
 import type { State } from '../../state'
 import { announce, keepFocus } from '../a11y'
 import { h, icon } from '../dom'
 import { cleanError, confirmDialog, field } from '../modals'
 import './computers.css'
-import { countdown, LINK, RESTING, systemName, tailscaleLine } from './text'
+import { countdown, LEVELS, LINK, RESTING, systemName, tailscaleLine } from './text'
 
 // Configurações → Computadores: pair two offices, choose what each one sees, pause and forget.
 
@@ -84,6 +85,26 @@ export function computersPanel(root: HTMLElement, state: State, toast: Toast): {
       el.addEventListener('change', () => change(el.checked))
       return el
     }
+    const at = LEVELS.find((l) => l.value === p.level)!
+    /** Going up asks first: this screen is the only place where a computer gets more power over this one. */
+    const setLevel = async (select: HTMLSelectElement) => {
+      const next = LEVELS.find((l) => l.value === (select.value as RemoteLevel))!
+      if (next.warn && !allows(p.level, next.value)) {
+        const yes = await confirmDialog(root, {
+          title: `Deixar ${p.name} ${next.value === 'command' ? 'comandar' : 'conversar com'} os agentes daqui?`,
+          warn: next.warn,
+          text: 'Libere só para um computador seu, que pede senha para entrar. Terminal, contas, configurações e o modo "Sem pedir nada" nunca são liberados. Dá para voltar atrás a qualquer hora, aqui ou no Pausar.',
+          confirm: next.value === 'command' ? 'Deixar comandar' : 'Deixar conversar',
+          cancel: 'Agora não',
+          danger: true,
+        })
+        if (!yes) return void (select.value = p.level)
+      }
+      update({ level: next.value })
+    }
+    const level = h('select', { class: 'input', 'data-focus-key': `${p.id}:level` }, ...LEVELS.map((l) => h('option', { value: l.value }, l.label))) as HTMLSelectElement
+    level.value = p.level
+    level.addEventListener('change', () => void setLevel(level))
     const forget = async () => {
       const yes = await confirmDialog(root, {
         title: `Esquecer ${p.name}?`,
@@ -105,10 +126,10 @@ export function computersPanel(root: HTMLElement, state: State, toast: Toast): {
       ),
       link.help ? h('div', { class: 'field-hint' }, link.help) : null,
       h('label', { class: 'check' }, box('watch', p.watch, (watch) => update({ watch })), `Mostrar aqui os andares de ${p.name}`),
-      h('label', { class: 'check' }, box('level', p.level !== 'off', (on) => update({ level: on ? 'view' : 'off' })), `Deixar ${p.name} ver este escritório`),
+      field(`O que ${p.name} pode fazer neste escritório`, level, at.hint),
       p.level === 'off'
         ? null
-        : h('div', { class: 'peer-sees' }, h('div', { class: 'field-hint' }, p.floors.length ? 'Ele vê só os andares marcados:' : 'Nenhum andar marcado: ele não vê nada.'), floorChecks(state, p.floors, (floors) => update({ floors }), `${p.id}:`)),
+        : h('div', { class: 'peer-sees' }, h('div', { class: 'field-hint' }, p.floors.length ? 'Só nos andares marcados:' : 'Nenhum andar marcado: ele não vê nada.'), floorChecks(state, p.floors, (floors) => update({ floors }), `${p.id}:`)),
       p.watching ? h('div', { class: 'peer-watching' }, icon('eye', 14), 'Está vendo agora.') : null,
       h(
         'div',
@@ -123,7 +144,7 @@ export function computersPanel(root: HTMLElement, state: State, toast: Toast): {
     const { peers, vault } = state.remote
     return [
       h('div', { class: 'bridge-title' }, icon('laptop', 16), 'Computadores'),
-      h('p', { class: 'field-hint' }, 'Pareie dois computadores seus pelo Tailscale para ver, daqui, os andares e os agentes do outro. A conversa vai direto de um para o outro, cifrada. Contas, custos e comandos não saem do computador deles. As mudanças aqui valem na hora.'),
+      h('p', { class: 'field-hint' }, 'Pareie dois computadores seus pelo Tailscale para ver, daqui, os andares e os agentes do outro. A conversa vai direto de um para o outro, cifrada. Cada um decide, na própria tela, o que o outro pode fazer: só ver, conversar ou comandar. Contas e custos não saem do computador deles. As mudanças aqui valem na hora.'),
       thisComputer(),
       ...peers.map(peerCard),
       h(
@@ -202,7 +223,7 @@ export function computersPanel(root: HTMLElement, state: State, toast: Toast): {
     return [
       h('div', { class: 'pair-guest' }, icon('laptop', 16), h('span', {}, h('b', {}, g.name), ` (${systemName(g.platform)}${g.device && g.device !== g.name ? `, no Tailscale "${g.device}"` : ''}) digitou o código e quer ver este escritório.`)),
       h('div', { class: 'peer-sees' }, h('div', { class: 'field-hint' }, 'Marque os andares que ele pode ver. Dá para mudar depois.'), floorChecks(state, [], (ids) => (floors = ids), 'new:')),
-      h('p', { class: 'field-hint' }, 'Ele vê os agentes desses andares: o que fazem agora, o que perguntam e o que entregam. Não vê contas, custos nem comandos, e não manda em ninguém.'),
+      h('p', { class: 'field-hint' }, 'Ele vê os agentes desses andares: o que fazem agora, o que perguntam e o que entregam. Não vê contas nem custos, e não manda em ninguém. Para ele conversar ou comandar, mude depois nesta tela.'),
       g.share ? h('label', { class: 'check' }, watch, `Mostrar aqui os andares que ${g.name} oferece`) : null,
       h('div', { class: 'bridge-row bridge-row-start' }, yes, h('button', { class: 'btn btn-danger-soft', type: 'button', 'data-focus-key': 'no', onclick: leaveAccept }, 'Recusar')),
     ]
