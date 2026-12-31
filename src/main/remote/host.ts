@@ -159,7 +159,7 @@ export class RemoteHost {
 
   /** The pairing or what it may see changed: an open connection starts over (or does not come back). */
   drop(peer: string): void {
-    for (const g of [...this.guests]) if (g.peer === peer) g.wire.sendLast({ t: 'bye' })
+    for (const g of [...this.guests]) if (g.peer === peer) g.wire.sendLast({ t: 'bye', gone: true })
   }
 
   /** Paused: whoever is looking leaves now, before the port closes. */
@@ -391,8 +391,9 @@ export class RemoteHost {
     for (const g of this.guests) {
       if (!g.ready) continue
       const peer = this.d.store.peer(g.peer)
-      if (!peer || peer.level === 'off' || this.d.store.paused) {
-        g.wire.sendLast({ t: 'bye' })
+      const gone = !peer || peer.level === 'off'
+      if (gone || this.d.store.paused) {
+        g.wire.sendLast({ t: 'bye', ...(gone ? { gone } : {}) })
         continue
       }
       // It does not read: what it missed goes in one message once it does.

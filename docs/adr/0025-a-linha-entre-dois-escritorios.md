@@ -38,6 +38,8 @@ O ADR 0024 provou o caminho: `tailscale serve --tcp` na frente de uma porta em `
 - A atividade do agente viaja sem o conteúdo: "Rodando um comando", "Lendo uma página". Só uma lista fechada de frases sai (`farActivity`). Uma frase nova vira "Trabalhando" até alguém pensar nela. O texto de um erro também fica em casa, porque pode citar pasta, conta ou gasto.
 - **WARNING:** o texto de um resultado que deu certo viaja como o agente escreveu, até 4.000 caracteres. Se o agente citar um segredo ali, ele aparece nos dois computadores. O mesmo vale para o nome da tarefa de cada ajudante. A saída é não marcar o andar.
 - Um programa malicioso no próprio computador consegue atrapalhar a entrada de um par, forjando endereços na porta local. Não consegue entrar nem ler nada. Quem já roda programas ali pode fazer pior, então o risco fica aceito.
+- A despedida diz o motivo: escritório fechando ou em pausa, ou pareamento que acabou. No segundo caso, os andares saem da tela na hora.
+- Sem resposta, o app pergunta ao Tailscale se o outro computador está ligado. O Windows ignora a chamada a uma porta fechada, e sem a pergunta um app fechado pareceria um computador desligado.
 - Pausar vale na hora: quem está vendo sai antes de a porta fechar, mesmo com um código na tela.
 - Se a janela cair com andares de outro computador na tela, eles ficam fora por um minuto. Se cair de novo em dez minutos, só voltam quando a pessoa pedir.
 - O app anota a porta antes de publicá-la e confere o dono antes de desligá-la. Fechar no meio não deixa porta esquecida, e a de outro programa fica como está.

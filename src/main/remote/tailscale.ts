@@ -114,6 +114,11 @@ export class Tailscale {
       .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
   }
 
+  /** The player's computer at this address is on and connected to the tailnet. */
+  async awake(address: string): Promise<boolean> {
+    return (await this.refresh()).some((d) => d.address === address && d.online)
+  }
+
   async whois(ip: string): Promise<Who | null> {
     const w = await this.json(whoisSchema, ['whois', '--json', ip])
     return w ? { name: w.Node.ComputedName, userId: w.UserProfile.ID, tagged: !!w.Node.Tags?.length } : null

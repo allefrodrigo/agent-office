@@ -61,9 +61,19 @@ async function greetHost(wire: Wire, mode: 'open' | 'pair'): Promise<Session> {
   }
 }
 
+/**
+ * Nobody answered. Windows drops a call to a port that is not published instead of refusing it,
+ * so a closed app looks like a computer that is off: Tailscale tells one from the other.
+ */
+async function whyNot(link: Failure, address: string, awake: ClientDeps['awake']): Promise<Failure> {
+  return link === 'offline' && (await awake?.(address)) ? 'closed' : link
+}
+
 export interface ClientDeps {
   store: RemoteStore
   platform: string
+  /** The computer is on, whether or not the app there answers. Missing = nobody to ask (tests, dev). */
+  awake?(address: string): Promise<boolean>
   /** An already prefixed patch; null = what was shown is too old, or not ours to see any more. False = it broke a limit. */
   patch(peer: string, patch: RemotePatch | null): boolean
   changed(): void
@@ -80,6 +90,8 @@ export class RemoteClient {
   private stopped = false
   private shown = false
   private since = 0
+  /** It said goodbye: closed = paused or closing; denied = it does not show anything to this computer any more. */
+  private bye: 'closed' | 'denied' | null = null
   private work: number = WORK.pool
   private workAt = Date.now()
 
@@ -131,8 +143,9 @@ export class RemoteClient {
       await this.enter(wire, peer)
     } catch (err) {
       wire?.close()
+      const link = await whyNot(err instanceof Unreachable ? err.link : 'offline', peer.address, this.d.awake)
       this.trying = false
-      if (!this.stopped) this.lost(err instanceof Unreachable ? err.link : 'offline')
+      if (!this.stopped) this.lost(link)
       return
     }
     this.trying = false
@@ -158,6 +171,7 @@ export class RemoteClient {
     if (hello.data.name !== peer.name || hello.data.platform !== peer.platform) this.d.store.update(this.id, { name: hello.data.name, platform: hello.data.platform })
     this.wire = wire
     this.since = Date.now()
+    this.bye = null
     if (this.stale) clearTimeout(this.stale)
     this.stale = null
     wire.limit = HOST_LIMIT
@@ -179,6 +193,7 @@ export class RemoteClient {
     if (this.stopped) return
     const m = hostMessageSchema.safeParse(raw)
     if (!m.success) return wire.fault()
+    if (m.data.t === 'bye') this.bye = m.data.gone ? 'denied' : 'closed'
     if (m.data.t !== 'patch') return
     this.shown = true
     if (!this.d.patch(this.id, prefixPatch(this.id, m.data.patch))) wire.fault()
@@ -201,10 +216,12 @@ export class RemoteClient {
       log.warn(`Remoto: ${this.id.slice(0, 6)} mandou algo fora do contrato, ou demais; tento de novo daqui a pouco`)
       this.wait = RETRY_MS.max
     } else if (Date.now() - this.since > STEADY_MS) this.wait = RETRY_MS.first
-    this.lost('offline')
+    this.lost(this.bye ?? 'offline')
   }
 
-  private lost(link: Failure): void {
+  private lost(reason: Failure): void {
+    // With nobody left to answer, its port closes: the no it said last is still the news.
+    const link = reason === 'closed' && this.link === 'denied' ? 'denied' : reason
     this.setLink(link)
     // It said no: what it showed before is not ours to keep on screen.
     if (link === 'denied') this.forget()
@@ -242,7 +259,7 @@ const PAIR_ERRORS: Record<Failure | 'code' | 'no', string> = {
 }
 
 /** Types the code at another computer and waits for its player to say yes. Resolves with the new pairing's id. */
-export async function pairWith(d: Pick<ClientDeps, 'store' | 'platform'>, target: { address: string; port: number }, code: string, share: { floors: string[]; port: number }, signal?: AbortSignal): Promise<string> {
+export async function pairWith(d: Pick<ClientDeps, 'store' | 'platform' | 'awake'>, target: { address: string; port: number }, code: string, share: { floors: string[]; port: number }, signal?: AbortSignal): Promise<string> {
   let wire: Wire | null = null
   const abort = () => wire?.close()
   signal?.addEventListener('abort', abort)
@@ -274,7 +291,7 @@ export async function pairWith(d: Pick<ClientDeps, 'store' | 'platform'>, target
       watch: true,
     })
   } catch (err) {
-    if (err instanceof Unreachable) throw new Error(PAIR_ERRORS[err.link], { cause: err })
+    if (err instanceof Unreachable) throw new Error(PAIR_ERRORS[await whyNot(err.link, target.address, d.awake)], { cause: err })
     if (err instanceof WireFault) throw new Error(PAIR_ERRORS.no, { cause: err })
     throw err
   } finally {

@@ -71,6 +71,10 @@ export class RemoteDesk {
     })
   }
 
+  private get awake(): ((address: string) => Promise<boolean>) | undefined {
+    return this.d.direct ? undefined : (address) => this.d.tailscale.awake(address)
+  }
+
   private get platform(): string {
     return this.d.platform ?? process.platform
   }
@@ -136,7 +140,7 @@ export class RemoteDesk {
     }
     for (const id of want) {
       if (this.clients.has(id)) continue
-      const c = new RemoteClient(id, { store: this.d.store, platform: this.platform, patch: (peer, patch) => this.patch(peer, patch), changed: () => this.changed() })
+      const c = new RemoteClient(id, { store: this.d.store, platform: this.platform, awake: this.awake, patch: (peer, patch) => this.patch(peer, patch), changed: () => this.changed() })
       this.clients.set(id, c)
       c.start()
     }
@@ -339,7 +343,7 @@ export class RemoteDesk {
     try {
       const direct = this.d.direct
       const id = await pairWith(
-        { store: this.d.store, platform: this.platform },
+        { store: this.d.store, platform: this.platform, awake: this.awake },
         // dev: the "address" of a direct device is host:port
         direct ? { address: address.split(':')[0], port: Number(address.split(':')[1]) } : { address, port: PEER_PORT },
         code,

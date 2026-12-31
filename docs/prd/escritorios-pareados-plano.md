@@ -1,7 +1,7 @@
 # Plano de implementação — Escritórios pareados
 
 - **Spec:** [escritorios-pareados.md](escritorios-pareados.md)
-- **Status:** fases 0 e 1 prontas em 2026-12-30. Falta provar a fase 1 entre um Mac e um PC de verdade antes da beta.
+- **Status:** fases 0 e 1 prontas. A fase 1 foi provada entre um Mac e um PC com Windows em 2026-12-31. Falta o que está em "Ainda sem prova".
 
 ## Como ler
 
@@ -135,6 +135,22 @@ Contar eventos e bytes por segundo com 8 agentes trabalhando, no modo demo e num
 - **EP-13 · Tickets:** delegar um ticket do Mac a um agente do PC. O relatório volta ao ticket, também depois de uma queda.
 - **EP-14 · Mesmo projeto:** reconhecer pelo `origin`, avisar de commits não enviados ou atrasados.
 - **EP-15 · PR à distância:** `git push` e `gh pr create` no anfitrião, com confirmação no mestre. Atualizar o README e o guia.
+
+## Provado entre um Mac e um PC (2026-12-31)
+
+- Parear pela tela, nos dois sentidos, em cerca de 15 segundos. Pareando de novo, o segundo lado pode levar mais 10.
+- Uma mudança no PC aparece no Mac em 0,11 a 0,18 s, com 0,08 s de espera proposital.
+- O PC mantém 60 quadros por segundo com os andares do Mac na tela.
+- App morto à força: a porta fica no Tailscale. Ao reabrir, o app a reconhece, publica a nova, e o Mac volta sozinho em 5 s.
+- Saída normal: as portas dos dois lados são desligadas.
+- Um terceiro aparelho da mesma rede não recebe um byte: lixo cai na hora, silêncio cai em 5 s.
+
+O teste real achou dois defeitos que o teste em um computador só não mostrava, já corrigidos:
+
+- O Windows ignora a chamada a uma porta fechada, em vez de recusar. O app dizia "Fora do ar" com o PC ligado. Agora pergunta ao Tailscale.
+- Desfazer o pareamento fecha a porta logo em seguida, e o outro lado ficava com os andares por 20 s, dizendo "App fechado". Agora a despedida diz que acabou.
+
+**Ainda sem prova:** queda do Wi-Fi, PC dormindo, reinício do PC, chave do Tailscale vencida, tailnet sem HTTPS, troca de usuário no Windows.
 
 ## Teste nas duas máquinas
 

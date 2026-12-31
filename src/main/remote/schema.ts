@@ -135,4 +135,7 @@ export const patchSchema = z.object({
   results: z.array(result).max(L.items).optional(),
 })
 
-export const hostMessageSchema = z.discriminatedUnion('t', [z.object({ t: z.literal('patch'), patch: patchSchema as unknown as z.ZodType<RemotePatch> }), z.object({ t: z.literal('ping') }), z.object({ t: z.literal('bye') })])
+export const hostMessageSchema = z.discriminatedUnion('t', [z.object({ t: z.literal('patch'), patch: patchSchema as unknown as z.ZodType<RemotePatch> }), z.object({ t: z.literal('ping') }), 
+  // `gone`: this pairing was undone or shows nothing any more. Without it, the office is only closing or paused.
+  z.object({ t: z.literal('bye'), gone: z.boolean().optional() }),
+])

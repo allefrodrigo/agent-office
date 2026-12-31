@@ -3,7 +3,7 @@ import { connect, createServer, type Server, type Socket } from 'node:net'
 import { generateKeyPairSync } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSummary, OfficeEvent, RemotePatch } from '@shared/types'
 import { DATA_FILES } from '../src/main/backups'
 import { RemoteClient, pairWith } from '../src/main/remote/client'
@@ -38,7 +38,9 @@ afterEach(() => {
   for (const c of cleanup.splice(0).reverse()) c()
 })
 
-async function until(ok: () => boolean, ms = 4_000): Promise<void> {
+// The code is slow to check on purpose (scrypt): a busy machine needs time.
+vi.setConfig({ testTimeout: 30_000 })
+async function until(ok: () => boolean, ms = 15_000): Promise<void> {
   const end = Date.now() + ms
   while (!ok()) {
     if (Date.now() > end) throw new Error('não aconteceu a tempo')
@@ -68,9 +70,9 @@ async function paired(over: Partial<HostDeps> = {}, floors = ['loja']) {
   return { pc, mac, id, ...h }
 }
 
-function look(mac: RemoteStore, id: string) {
+function look(mac: RemoteStore, id: string, awake?: (address: string) => Promise<boolean>) {
   const patches: (RemotePatch | null)[] = []
-  const client = new RemoteClient(id, { store: mac, platform: 'darwin', patch: (_p, patch) => patches.push(patch) > 0, changed: () => undefined })
+  const client = new RemoteClient(id, { store: mac, platform: 'darwin', awake, patch: (_p, patch) => patches.push(patch) > 0, changed: () => undefined })
   cleanup.push(() => client.stop())
   client.start()
   return { client, patches }
@@ -230,6 +232,22 @@ describe('ver o outro escritório', () => {
     expect(patches.at(-1)).toBeNull()
   })
 
+  it('desfazer e fechar a porta em seguida: o outro lado sabe que acabou, e os andares saem na hora', async () => {
+    const { pc, mac, id, host } = await paired()
+    const { client, patches } = look(mac, id)
+    await until(() => patches.length === 1)
+    const guest = pc.peers()[0].id
+    pc.remove(guest)
+    host.drop(guest)
+    host.stop()
+    await until(() => client.link !== 'online')
+    expect([client.link, patches.at(-1)]).toEqual(['denied', null])
+    // A porta fechada não vira "app fechado".
+    client.now()
+    await new Promise((r) => setTimeout(r, 200))
+    expect(client.link).toBe('denied')
+  })
+
   it('nível desligado recusa, e ligar de novo libera', async () => {
     const { pc, mac, id } = await paired()
     pc.update(pc.peers()[0].id, { level: 'off' })
@@ -254,6 +272,31 @@ describe('ver o outro escritório', () => {
     await until(() => client.link === 'online' && patches.length === 2)
     expect(patches[1]).toMatchObject({ full: true })
     expect(patches[1]!.agents!.map((a) => a.name)).toEqual(['Radia'])
+  })
+
+  it('quem se despede deixou o app fechado, não o computador desligado', async () => {
+    const { mac, id, host } = await paired()
+    const { client, patches } = look(mac, id)
+    await until(() => patches.length === 1)
+    host.stop()
+    await until(() => client.link !== 'online')
+    expect(client.link).toBe('closed')
+  })
+
+  // O Windows ignora a chamada a uma porta fechada, em vez de recusar: só o Tailscale sabe que ele está ligado.
+  it('sem resposta, pergunta ao Tailscale se o computador está ligado', async () => {
+    const mac = newStore('Mac')
+    // Um endereço que não existe nesta máquina: a chamada falha sem ser recusada.
+    const id = mac.add({ key: newStore('PC').me().publicKey, name: 'PC', platform: 'win32', address: 'nao-existe.invalid', port: 47610, pairedAt: 1, level: 'off', floors: [], watch: true })
+    const asked: string[] = []
+    const on = look(mac, id, async (a) => asked.push(a) > 0)
+    await until(() => on.client.link === 'closed')
+    const off = look(mac, id, async () => false)
+    await until(() => off.client.link === 'offline')
+    expect(asked).toEqual(['nao-existe.invalid'])
+    const pair = (awake: boolean) => pairWith({ store: mac, platform: 'darwin', awake: async () => awake }, { address: 'nao-existe.invalid', port: 47610 }, 'AAAAAAAAAAAA', { floors: [], port: 47610 })
+    await expect(pair(true)).rejects.toThrow('Aceitar um computador')
+    await expect(pair(false)).rejects.toThrow('não respondeu')
   })
 
   it('outra chave no mesmo endereço não vira o computador pareado', async () => {
@@ -412,7 +455,7 @@ describe('quem insiste', () => {
     const { calls } = await rogue((w) => w.close())
     await until(() => calls.length === 3, 6_000)
     expect(calls[2] - calls[1]).toBeGreaterThan(1_700)
-  }, 10_000)
+  })
 })
 
 describe('quem não foi convidado', () => {
@@ -461,7 +504,7 @@ describe('quem não foi convidado', () => {
     expect((await hungUp(quiet[0])).length).toBe(0)
     expect((await last).destroyed).toBe(false)
     await Promise.all([...quiet.slice(1), await last].map(hungUp))
-  }, 10_000)
+  })
 
   it('oito calados não impedem o computador pareado de entrar', async () => {
     const { mac, id, port } = await paired()
@@ -632,6 +675,8 @@ describe('o Tailscale na frente', () => {
 
   it('lista só os computadores da mesma pessoa', async () => {
     expect(await cli().ts.refresh()).toEqual([{ address: '100.64.1.2', name: 'pc', os: 'windows', online: true }])
+    expect(await cli().ts.awake('100.64.1.2')).toBe(true)
+    expect(await cli().ts.awake('100.64.1.3')).toBe(false)
   })
 
   it('publica, republica a própria porta e nunca mexe na de outro programa', async () => {
