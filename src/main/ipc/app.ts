@@ -24,7 +24,7 @@ async function radioVideo(): Promise<string> {
 
 /** State, log and diagnostics, clipboard and export, links and the folder picker. */
 export function registerAppIpc(ctx: IpcContext): void {
-  const { win, store, manager, board, book, bridge, usage, accounts, system, stats, squads, onBattery, routines, macJobs, defaultBrain, backstage, caffeine, quit, broadcast } = ctx
+  const { win, store, manager, board, book, bridge, usage, accounts, system, stats, squads, onBattery, routines, macJobs, defaultBrain, backstage, caffeine, quit, broadcast, remote } = ctx
   ipcMain.on('office:rendererError', (e, payload: unknown) => {
     if (e.sender === win()?.webContents) rendererError(payload)
   })
@@ -58,6 +58,8 @@ export function registerAppIpc(ctx: IpcContext): void {
     routines: routines.list(),
     macJobs: macJobs.list(),
     caffeineAwake: caffeine.awake,
+    remote: remote.state(),
+    offices: remote.officesNow(),
     forceTour: process.env.AGENT_OFFICE_TOUR === '1',
     forceCrm: process.env.AGENT_OFFICE_DEMO === '1' || process.env.AGENT_OFFICE_DEMO === 'crm',
   }))

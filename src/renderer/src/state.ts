@@ -1,4 +1,6 @@
-import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
+import { fromPeerId, type FloorPeer, type FloorView } from '@shared/remote'
+import { PairedOffices } from '@shared/remote-view'
+import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
 
 type Listener = () => void
 
@@ -36,6 +38,8 @@ export class State {
   caffeineAwake: boolean
   /** Leaving once the agents finish (the "saindo" banner); null = staying. */
   quitWait: QuitWait | null = null
+  /** What the paired computers show here, apart from everything above. */
+  readonly paired: PairedOffices
   private listeners = new Set<Listener>()
   private logListeners = new Set<(agentId: string, entry: LogEntry) => void>()
   private subLogListeners = new Set<(agentId: string, subId: string, entries: LogEntry[]) => void>()
@@ -58,6 +62,7 @@ export class State {
     this.routines = initial.routines ?? []
     this.macJobs = initial.macJobs ?? []
     this.caffeineAwake = initial.caffeineAwake ?? false
+    this.paired = new PairedOffices(initial.remote, initial.offices)
   }
 
   onChange(cb: Listener): () => void {
@@ -172,6 +177,12 @@ export class State {
       case 'macJobs':
         this.macJobs = e.jobs
         break
+      case 'remote':
+        this.paired.remote = e.remote
+        break
+      case 'remote:office':
+        this.paired.patch(e.peerId, e.patch)
+        break
     }
     this.changed()
   }
@@ -216,9 +227,48 @@ export class State {
     return n
   }
 
-  /** Elevator floor an agent works on: 0 = ground floor, n = settings.projects[n - 1]. */
+  /** Elevator floor an agent works on: 0 = ground floor, n = floors[n - 1]. */
   floorOf(a: AgentSummary): number {
-    return a.project ? this.settings.projects.findIndex((p) => p.id === a.project) + 1 : 0
+    return a.project ? this.floors.findIndex((p) => p.id === a.project) + 1 : 0
+  }
+
+  // ---------- paired computers ----------
+
+  /** The paired computers and how each connection goes. */
+  get remote(): RemoteState {
+    return this.paired.remote
+  }
+
+  /** Every floor the elevator serves above the ground: this computer's, then the paired computers'. */
+  get floors(): FloorView[] {
+    return this.paired.floors(this.settings.projects)
+  }
+
+  /** The computer an agent, a request or a floor is from; undefined = this one. */
+  peerOf(id: string | undefined): FloorPeer | undefined {
+    const from = id === undefined ? null : fromPeerId(id)
+    return from ? this.paired.peer(from.peer) : undefined
+  }
+
+  /** Squads of this computer and of the paired ones. */
+  get everySquad(): SquadInfo[] {
+    return [...this.squads, ...this.paired.squads()]
+  }
+
+  /** An agent of this computer or of a paired one. */
+  person(id: string): AgentSummary | undefined {
+    return this.agents.get(id) ?? this.paired.person(id)
+  }
+
+  /** Everyone the map shows. Whatever counts, pays or answers uses `agents`. */
+  *everyone(): Generator<AgentSummary> {
+    yield* this.agents.values()
+    yield* this.paired.agents()
+  }
+
+  /** What an agent of a paired computer waits for. It is answered over there. */
+  farItems(agentId: string): { requests: RemoteRequest[]; results: RemoteResult[] } {
+    return this.paired.items(agentId)
   }
 
   get inboxCount(): number {

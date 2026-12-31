@@ -28,7 +28,14 @@ export function renderMarkdown(md: string): HTMLDivElement {
   const div = document.createElement('div')
   div.className = 'md'
   // Defense in depth: sanitize the rendered HTML even though raw HTML is already escaped.
-  div.innerHTML = DOMPurify.sanitize(marked.parse(md, { async: false }) as string, { ADD_ATTR: ['data-href'] })
+  try {
+    div.innerHTML = DOMPurify.sanitize(marked.parse(md, { async: false }) as string, { ADD_ATTR: ['data-href'] })
+  } catch {
+    // Thousands of nested quotes or lists run out of stack: the plain text still says it all.
+    div.textContent = md
+    div.classList.add('md-plain')
+    return div
+  }
   for (const pre of div.querySelectorAll('pre')) copyable(pre)
   div.addEventListener('click', (e) => {
     const a = (e.target as HTMLElement).closest('a[data-href]')

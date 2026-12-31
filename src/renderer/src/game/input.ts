@@ -123,9 +123,9 @@ export abstract class GameInput extends GameMeetings {
     return this.player.floor === 0 && this.engine.pick(x, y, [this.office.tv.group]).length > 0
   }
 
-  /** Every floor has one, in your office or the Diretoria. */
+  /** Every floor of this computer has one, in your office or the Diretoria. */
   protected onRoutinesBoard(x: number, y: number): boolean {
-    return this.engine.pick(x, y, [this.floorOf(this.player.floor).routines.group]).length > 0
+    return !this.upperOf(this.player.floor)?.project.peer && this.engine.pick(x, y, [this.floorOf(this.player.floor).routines.group]).length > 0
   }
 
   protected onCoffee(x: number, y: number): boolean {

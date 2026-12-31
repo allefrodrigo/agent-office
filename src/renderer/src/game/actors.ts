@@ -1,4 +1,5 @@
 import { doNotDisturb } from '@shared/meeting-map'
+import { isPeerId } from '@shared/remote'
 import type { AgentSummary } from '@shared/types'
 import { Avatar, type Uniform } from '../world/avatar'
 import { DEFAULT_BRAND } from '../world/brand'
@@ -12,12 +13,12 @@ export abstract class GameActors extends GameBoards {
   // ---------- agents ----------
 
   protected sync(): void {
-    for (const a of this.state.agents.values()) {
+    for (const a of this.state.everyone()) {
       if (!this.actors.has(a.id)) this.addActor(a, true)
     }
     for (const actor of this.actors.values()) {
-      if (!this.state.agents.has(actor.id) && actor.goal !== 'leave') this.leave(actor)
-      else if (this.state.agents.has(actor.id)) this.reconcile(actor)
+      if (!this.state.person(actor.id) && actor.goal !== 'leave') this.leave(actor)
+      else if (this.state.person(actor.id)) this.reconcile(actor)
     }
     this.syncHelpers()
     this.syncMembers()
@@ -81,11 +82,14 @@ export abstract class GameActors extends GameBoards {
 
   protected desired(actor: Actor, a: AgentSummary): Goal {
     const goal = this.wanted(actor, a)
-    // "Não perturbe" (RN-17): project agents would follow you into the meeting room; they wait at their desks
-    return goal === 'boss' && this.homeFloor(a) > 0 && doNotDisturb(this.meeting, this.state.settings.meetings) ? 'meeting' : goal
+    // "Não perturbe" (RN-17): project agents would follow you into the meeting room; they wait at their desks.
+    // The same while you look at a paired computer: nobody of this office goes up there.
+    return goal === 'boss' && this.homeFloor(a) > 0 && (this.currentFar || doNotDisturb(this.meeting, this.state.settings.meetings)) ? 'meeting' : goal
   }
 
   private wanted(actor: Actor, a: AgentSummary): Goal {
+    // An agent of a paired computer is answered there: it never walks over to you.
+    if (isPeerId(a.id)) return 'desk'
     if (a.role === 'orchestrator') {
       // The Diretoria is home: no lounge between cycles.
       const items = this.state.itemsFor(a.id)
@@ -102,8 +106,18 @@ export abstract class GameActors extends GameBoards {
     return 'desk'
   }
 
+  /** It has a request or a result nobody looked at yet. */
+  private delivering(a: AgentSummary): boolean {
+    if (isPeerId(a.id)) {
+      const far = this.state.farItems(a.id)
+      return far.requests.length + far.results.length > 0
+    }
+    const items = this.state.itemsFor(a.id)
+    return items.permissions.length + items.results.length > 0
+  }
+
   protected reconcile(actor: Actor, instant = false): void {
-    const a = this.state.agents.get(actor.id)
+    const a = this.state.person(actor.id)
     if (!a || actor.goal === 'leave' || actor.down || actor.riding) return
     // mid-conversation: keep talking; the update loop hands the agent back when it ends
     if (this.time < actor.chatUntil) return
@@ -114,9 +128,8 @@ export abstract class GameActors extends GameBoards {
     this.dress(actor.avatar, a)
     this.showAccount(actor, a)
     this.showBot(actor, a)
-    const items = this.state.itemsFor(a.id)
     // a permission or result for you turns the desk amber too
-    this.screenFor(a)?.setMode(items.permissions.length || items.results.length ? 'waiting' : screenMode(a))
+    this.screenFor(a)?.setMode(this.delivering(a) ? 'waiting' : screenMode(a))
 
     // Moved to another floor or desk: head there even if the goal stays the same.
     if (seatKey(a) !== actor.seat) {
@@ -170,7 +183,7 @@ export abstract class GameActors extends GameBoards {
   /** A bot's name, color or agent changed (Chat dos bots): the chips and diamonds follow. */
   refreshBots(): void {
     for (const actor of this.actors.values()) {
-      const a = this.state.agents.get(actor.id)
+      const a = this.state.person(actor.id)
       if (!a || actor.goal === 'leave') continue
       this.dress(actor.avatar, a)
       this.showBot(actor, a)
@@ -184,7 +197,7 @@ export abstract class GameActors extends GameBoards {
     const desk = this.deskOf(a)
     const done = () => {
       actor.arrived = true
-      const now = this.state.agents.get(actor.id)
+      const now = this.state.person(actor.id)
       if (now) this.pose(actor, now)
     }
     this.travel(actor, floor, instant, () => {
@@ -208,7 +221,7 @@ export abstract class GameActors extends GameBoards {
     const desk = this.directorDesk(a)
     const done = () => {
       actor.arrived = true
-      const now = this.state.agents.get(actor.id)
+      const now = this.state.person(actor.id)
       if (now) this.pose(actor, now)
     }
     const floor = this.homeFloor(a)

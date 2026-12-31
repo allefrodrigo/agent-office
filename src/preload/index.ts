@@ -2,6 +2,17 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { OfficeAPI, OfficeEvent } from '@shared/types'
 
 const api: OfficeAPI = {
+  remoteState: () => ipcRenderer.invoke('office:remoteState'),
+  remoteDevices: () => ipcRenderer.invoke('office:remoteDevices'),
+  remoteOffer: () => ipcRenderer.invoke('office:remoteOffer'),
+  remoteCancelOffer: () => ipcRenderer.invoke('office:remoteCancelOffer'),
+  remoteAccept: (floors, watch) => ipcRenderer.invoke('office:remoteAccept', floors, watch),
+  remotePair: (address, code, share) => ipcRenderer.invoke('office:remotePair', address, code, share),
+  remoteUpdatePeer: (id, patch) => ipcRenderer.invoke('office:remoteUpdatePeer', id, patch),
+  remoteForget: (id) => ipcRenderer.invoke('office:remoteForget', id),
+  remotePause: (on) => ipcRenderer.invoke('office:remotePause', on),
+  remoteRename: (name) => ipcRenderer.invoke('office:remoteRename', name),
+  remoteRetry: () => ipcRenderer.invoke('office:remoteRetry'),
   getState: () => ipcRenderer.invoke('office:getState'),
   getLog: (id) => ipcRenderer.invoke('office:getLog', id),
   getSubagentLog: (agentId, subId) => ipcRenderer.invoke('office:getSubagentLog', agentId, subId),

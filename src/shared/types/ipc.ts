@@ -34,6 +34,7 @@ import type {
   AtaBlock,
   WhisperModelsInfo,
 } from './meetings'
+import type { PairingOffer, PeerPatch, RemoteOffice, RemotePatch, RemoteState, TailnetDevice } from './remote'
 import type { DelegateTarget, Ticket, TicketDraft, TicketPatch, TicketStatus } from './tickets'
 import type { AutomationDraft, Bot, BotDraft, BotEventTrigger, BotSpend, BotTriggerDraft, Channel, ChannelDraft, ThreadHit, ThreadItem, ThreadPage } from './bots'
 import type {
@@ -121,6 +122,10 @@ export interface OfficeState {
   macJobs: MacJob[]
   /** The café corner holds the screen awake right now. */
   caffeineAwake: boolean
+  /** Escritórios pareados: the paired computers and how each connection is going. */
+  remote: RemoteState
+  /** What each paired computer shows, by Peer.id; every id already carries the computer. */
+  offices: Record<string, RemoteOffice>
   /** AGENT_OFFICE_TOUR=1: the guided tour opens even if the player has seen it. */
   forceTour?: boolean
   /** AGENT_OFFICE_DEMO=1|crm: the CRM shows with its demo data even with "CRM (prévia)" off (nothing is saved). */
@@ -233,6 +238,10 @@ export type OfficeEvent =
   | { type: 'crm:summary'; summary: ConversationSummary }
   /** Sala de CRM, phase 2: the local Evolution server (Docker, Colima) changed after an action. */
   | { type: 'crm:server'; status: CrmServerStatus }
+  /** Escritórios pareados: a pairing, a connection or this computer's Tailscale changed. */
+  | { type: 'remote'; remote: RemoteState }
+  /** Escritórios pareados: what changed in the office of a paired computer. null = nothing to show any more. */
+  | { type: 'remote:office'; peerId: string; patch: RemotePatch | null }
 
 /** window.onerror / unhandledrejection, as the page reports them to the log. */
 export interface RendererError {
@@ -243,6 +252,26 @@ export interface RendererError {
 }
 
 export interface OfficeAPI {
+  // ---------- Escritórios pareados ----------
+  /** Reads Tailscale again and returns the pairings. */
+  remoteState(): Promise<RemoteState>
+  /** The player's other computers on the tailnet. */
+  remoteDevices(): Promise<TailnetDevice[]>
+  /** "Aceitar um computador": opens the door for a few minutes, with a one-time code. */
+  remoteOffer(): Promise<PairingOffer>
+  /** Closes it. Also the "no" to whoever is waiting. */
+  remoteCancelOffer(): Promise<void>
+  /** The "yes" to whoever typed the code, and the floors it may see. `watch` = its own floors, if it offered any, show up here. */
+  remoteAccept(floors: string[], watch: boolean): Promise<void>
+  /** "Conectar a um computador": resolves once the other side said yes. `share` = floors of this office it may see. */
+  remotePair(address: string, code: string, share: string[]): Promise<void>
+  remoteUpdatePeer(id: string, patch: PeerPatch): Promise<void>
+  /** Undoes the pairing: an open connection drops now. */
+  remoteForget(id: string): Promise<void>
+  remotePause(on: boolean): Promise<void>
+  remoteRename(name: string): Promise<void>
+  /** Tries the computers that are not connected again, now. */
+  remoteRetry(): Promise<void>
   getState(): Promise<OfficeState>
   getLog(agentId: string): Promise<LogEntry[]>
   /** The log of one subagent of the agent (running or recently ended); [] when unknown. */

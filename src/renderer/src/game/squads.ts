@@ -1,5 +1,6 @@
 import type { AgentSummary, SquadInfo, SquadMember } from '@shared/types'
 import { helperActivity, lookFromSeed } from '@shared/describe'
+import { isPeerId } from '@shared/remote'
 import { Avatar } from '../world/avatar'
 import * as L from '../world/layout'
 import { Tag } from '../world/overlays'
@@ -11,12 +12,14 @@ export abstract class GameSquads extends GameSubagents {
   // ---------- squad members ----------
 
   protected squadOf(a: AgentSummary): SquadInfo | undefined {
-    return this.state.squads.find((q) => q.code === a.squad && q.cwd === a.cwd) ?? this.state.squads.find((q) => q.code === a.squad)
+    const own = this.state.everySquad.find((q) => q.code === a.squad && q.cwd === a.cwd)
+    // a paired computer's squad is never this one's by the name alone
+    return own ?? (isPeerId(a.id) ? undefined : this.state.squads.find((q) => q.code === a.squad))
   }
 
   protected syncMembers(): void {
     const live = new Set<string>()
-    for (const a of this.state.agents.values()) {
+    for (const a of this.state.everyone()) {
       if (a.role !== 'orchestrator' || !this.upperOf(this.homeFloor(a))) continue
       const parent = this.actors.get(a.id)
       if (!parent || parent.down || parent.goal === 'leave') continue
@@ -109,7 +112,7 @@ export abstract class GameSquads extends GameSubagents {
     if (av.isWalking || m.phase !== 'working') return
     if (m.inline) {
       const parent = this.actors.get(m.parentId)
-      const a = this.state.agents.get(m.parentId)
+      const a = this.state.person(m.parentId)
       const desk = a && this.directorDesk(a)
       if (parent?.avatar.floor === av.floor) av.faceTowards(parent.avatar.position.x, parent.avatar.position.z)
       else if (desk) av.faceTowards(desk.seat.x, desk.seat.z)
@@ -171,7 +174,7 @@ export abstract class GameSquads extends GameSubagents {
     if (m.desk) this.floorOf(m.avatar.floor).deskScreens[m.desk.index]?.setMode(m.failed ? 'error' : 'done')
     m.avatar.pose = 'stand'
     m.avatar.seatY = 0
-    const a = this.state.agents.get(m.parentId)
+    const a = this.state.person(m.parentId)
     const desk = a && this.directorDesk(a)
     if (m.failed || m.inline || !desk) return this.memberLeave(m)
     m.phase = 'delivering'

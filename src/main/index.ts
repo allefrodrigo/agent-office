@@ -30,7 +30,7 @@ import { pruneWorktrees } from './git'
 import { Caffeine } from './caffeine'
 import { QuitFlow, runQuitHooks } from './quit'
 import { Updater } from './updater'
-import { captureShots, forceCrash, registerMeetingWavHook, runBench, seedAgents } from './dev-hooks'
+import { captureShots, forceCrash, registerMeetingWavHook, remoteDirect, runBench, seedAgents } from './dev-hooks'
 import { installMediaPermissions } from './meetings/capture'
 import { meetingLive, onMeetingLiveChange } from './meetings/tray'
 import type { IpcContext } from './ipc/context'
@@ -66,6 +66,10 @@ import { registerBotChannelsIpc } from './ipc/bots-channels'
 import { CrmStore } from './crm/store'
 import { registerCrmIpc } from './ipc/crm'
 import { registerCrmServerIpc } from './ipc/crm-server'
+import { registerRemoteIpc } from './ipc/remote'
+import { RemoteDesk } from './remote'
+import { RemoteStore } from './remote/store'
+import { Tailscale } from './remote/tailscale'
 import { registerCrmWhatsappIpc, type CrmWhatsapp } from './ipc/crm-whatsapp'
 import { wireCrmChat, type CrmChatWiring } from './ipc/crm-chat'
 import { handleMediaScheme, registerMediaScheme } from './creative/protocol'
@@ -81,6 +85,8 @@ const front = (): BrowserWindow | null => pet?.window ?? win
 
 /** Set once the app is ready: closing the last window on Windows asks first, like ⌘Q. */
 let quitFlow: QuitFlow | null = null
+/** The page crashed and is about to load again; set once the paired offices exist. */
+let onPageCrash: () => void = () => {}
 
 function createWindow(hidden = false): BrowserWindow {
   // Screenshot and bench runs (dev only) render in a hidden window so they never steal focus.
@@ -114,7 +120,7 @@ function createWindow(hidden = false): BrowserWindow {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   // A crashed or frozen page loads again; the agents keep running in this process.
-  guardWindow(w, loadPage)
+  guardWindow(w, loadPage, () => onPageCrash())
   loadPage(w)
   return w
 }
@@ -342,9 +348,12 @@ app.whenReady().then(async () => {
 
   // Chat dos bots: event automations watch tickets and meetings; channels follow the bots (set further down).
   const botEvents: { triggers?: BotTriggers; channels?: ChannelService } = {}
+  // Escritórios pareados: set further down; until then nobody is looking.
+  let remote: RemoteDesk | null = null
   const broadcast = (e: OfficeEvent) => {
     if (botEvents.triggers && (e.type.startsWith('ticket:') || e.type.startsWith('meeting:'))) botEvents.triggers.handle(e)
     if (e.type === 'bots') botEvents.channels?.botsChanged()
+    remote?.onEvent(e)
     // A crashed page reloads by itself and gets the state again; sending now only makes noise (AO-27).
     if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send('office:event', e)
     const strip = pet?.window
@@ -602,6 +611,20 @@ app.whenReady().then(async () => {
   // Screenshot and bench runs close by themselves: no question on screen, even with demo agents busy.
   if (process.env.AGENT_OFFICE_SHOTS || process.env.AGENT_OFFICE_BENCH) quit.allow()
 
+  // Escritórios pareados: another computer of the player sees the floors chosen here, and this
+  // one shows its floors. What comes from it goes to the page only: no bot, routine or cost book hears it.
+  const remoteDesk = new RemoteDesk({
+    store: new RemoteStore(app.getPath('userData')),
+    tailscale: new Tailscale(),
+    office: () => ({ projects: store.settings.projects, squads, agents: manager.list(), requests: manager.pendingRequests(), results: manager.pendingResults() }),
+    broadcast,
+    notify: (title, body) => notify(store, title, body),
+    direct: remoteDirect(),
+  })
+  remote = remoteDesk
+  onPageCrash = () => remoteDesk.pageCrashed()
+  powerMonitor.on('resume', () => remoteDesk.wake())
+
   // Durable saves on kill, crash and sleep (AO-26); backups, restore, export and import (AO-25).
   const flushAll = () => {
     store.flush()
@@ -666,8 +689,10 @@ app.whenReady().then(async () => {
     squads: () => squads,
     rereadSquads: () => (squads = readSquads()),
     onBattery: () => onBattery,
+    remote: remoteDesk,
   }
   registerAppIpc(ipc)
+  registerRemoteIpc(remoteDesk)
   registerAccountsIpc(ipc)
   registerAgentsIpc(ipc)
   registerWorktreesIpc(ipc)
@@ -801,6 +826,7 @@ app.whenReady().then(async () => {
   // Bot agents restored from office.json go back to their bots; idle ones leave after a while.
   bots.start()
   macJobs.start()
+  remoteDesk.start()
   branches.start()
   if (stress) startStress(manager)
   if (process.env.AGENT_OFFICE_SEED) seedAgents(manager, process.env.AGENT_OFFICE_SEED)
@@ -831,6 +857,7 @@ app.whenReady().then(async () => {
     crmChat?.stop()
     crmWhatsapp?.stop()
     macJobs.stop()
+    remoteDesk.stop()
     branches.stop()
     void stopAllWhisper()
     store.flush()

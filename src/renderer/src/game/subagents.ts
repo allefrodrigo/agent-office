@@ -12,7 +12,7 @@ export abstract class GameSubagents extends GameDeliveries {
 
   protected syncHelpers(): void {
     const live = new Set<string>()
-    for (const a of this.state.agents.values()) {
+    for (const a of this.state.everyone()) {
       const parent = this.actors.get(a.id)
       if (!parent || parent.down || parent.goal === 'leave') continue
       for (const sub of a.subagents ?? []) {

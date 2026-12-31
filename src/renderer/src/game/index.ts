@@ -18,8 +18,8 @@ export class Game extends GameInput {
   constructor(container: HTMLElement, overlayRoot: HTMLElement, state: State, hooks: GameHooks) {
     super(container, overlayRoot, state, hooks)
     this.paintFloor()
-    this.setProjects(state.settings.projects, state.squads, false)
-    for (const a of state.agents.values()) this.addActor(a, false)
+    this.setProjects(state.floors, state.everySquad, false)
+    for (const a of state.everyone()) this.addActor(a, false)
     state.onChange(() => {
       this.sync()
       this.wake()
@@ -90,7 +90,7 @@ export class Game extends GameInput {
     for (const actor of this.actors.values()) {
       actor.avatar.update(dt)
       if (actor.arrived && actor.goal === 'boss' && actor.avatar.pose === 'wave' && this.time > actor.waveUntil) {
-        const a = this.state.agents.get(actor.id)
+        const a = this.state.person(actor.id)
         if (a) this.pose(actor, a)
       }
     }

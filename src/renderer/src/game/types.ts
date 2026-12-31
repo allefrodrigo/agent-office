@@ -1,5 +1,6 @@
 import type * as THREE from 'three'
 import type { ProjectFloor, SquadMember, SubagentInfo, AgentSummary } from '@shared/types'
+import type { FloorView } from '@shared/remote'
 import type { Avatar } from '../world/avatar'
 import type { BotTagInfo } from '../world/bot-tag'
 import * as L from '../world/layout'
@@ -9,7 +10,7 @@ import type { ScreenMode } from '../world/screens'
 
 /**
  * Where an actor heads. 'meeting': it needs you, but you are in a meeting with "Não perturbe"
- * on (RN-17), so it waits at its desk instead of walking into the meeting room.
+ * on (RN-17) or on a paired computer's floor, so it waits at its desk instead of following you.
  */
 export type Goal = 'desk' | 'boss' | 'hang' | 'leave' | 'chat' | 'meeting'
 
@@ -42,9 +43,9 @@ export interface Actor {
   seat: string
 }
 
-/** A project floor on screen: floor n is uppers[n - 1]. */
+/** A project floor on screen: floor n is uppers[n - 1]. With `project.peer` it belongs to a paired computer: look, don't touch. */
 export interface Upper {
-  project: ProjectFloor
+  project: FloorView
   scene: UpperFloor
   /** "Contratar squad" on the Diretoria board; null when the project has no squads. */
   boardTag: Tag | null

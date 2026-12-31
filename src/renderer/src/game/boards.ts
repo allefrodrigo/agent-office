@@ -29,11 +29,12 @@ export abstract class GameBoards extends GameFloors {
    * its alarm goes off while an account it runs on is at its limit (the ground floor: any).
    */
   protected syncBoards(): void {
+    // Paired computers' floors come last, so leaving them out keeps `n` right.
     this.boardsIn = 5
     const limited = this.limitedAccounts()
     const floors: [Office, Tag, Tag, ProjectFloor | null][] = [
       [this.office, this.alarmTag, this.moneyTag, null],
-      ...this.uppers.map((u): [UpperFloor, Tag, Tag, ProjectFloor] => [u.scene, u.alarmTag, u.moneyTag, u.project]),
+      ...this.uppers.filter((u) => !u.project.peer).map((u): [UpperFloor, Tag, Tag, ProjectFloor] => [u.scene, u.alarmTag, u.moneyTag, u.project]),
     ]
     // Today's spend from the cost book: dismissing an agent keeps it, midnight zeroes it.
     const today = this.state.ledgerToday
@@ -72,7 +73,7 @@ export abstract class GameBoards extends GameFloors {
     this.routinesIn = 1
     this.syncCoffee()
     const view = routinesView(this.state.routines, Date.now(), this.state.macJobs)
-    const floors: [Office, Tag][] = [[this.office, this.routinesTag], ...this.uppers.map((u): [Office, Tag] => [u.scene, u.routinesTag])]
+    const floors: [Office, Tag][] = [[this.office, this.routinesTag], ...this.uppers.filter((u) => !u.project.peer).map((u): [Office, Tag] => [u.scene, u.routinesTag])]
     floors.forEach(([scene, tag], n) => {
       // the tag is HTML: it only touches the DOM when its text changes
       tag.setDot(`routine-${view.led}`)

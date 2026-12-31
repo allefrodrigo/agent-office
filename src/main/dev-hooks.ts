@@ -1,7 +1,7 @@
 import { app, ipcMain, type BrowserWindow } from 'electron'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import type { HireRequest } from '@shared/types'
+import type { HireRequest, TailnetDevice } from '@shared/types'
 import type { AgentManager } from './agents'
 import { log } from './log'
 
@@ -187,4 +187,19 @@ export function registerMeetingWavHook(file: string | undefined): void {
     if (size > MEETING_WAV_MAX_BYTES) throw new Error(`AGENT_OFFICE_MEETING_WAV: arquivo grande demais (${Math.round(size / 1048576)} MB).`)
     return new Uint8Array(await readFile(file))
   })
+}
+
+/**
+ * Dev helper for the paired offices: two instances on one computer, without Tailscale.
+ * AGENT_OFFICE_REMOTE_PORT is where this one answers (127.0.0.1); AGENT_OFFICE_REMOTE_PEERS
+ * lists the others as "Nome=127.0.0.1:47702,…".
+ */
+export function remoteDirect(): { port: number; devices: TailnetDevice[] } | undefined {
+  const port = Number(process.env.AGENT_OFFICE_REMOTE_PORT)
+  if (app.isPackaged || !port) return undefined
+  const devices = (process.env.AGENT_OFFICE_REMOTE_PEERS ?? '').split(',').flatMap((x): TailnetDevice[] => {
+    const [name, address] = x.split('=')
+    return address ? [{ name, address, os: 'dev', online: true }] : []
+  })
+  return { port, devices }
 }
