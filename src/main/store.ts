@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { CHAT_DEFAULTS, CRM_APP_DEFAULTS, type AgentResult, type AgentSummary, type Ledger, type LogEntry, type Settings } from '@shared/types'
 import { lookFromSeed } from '@shared/describe'
 import { floorNameFor, mergeCreativeFloors } from '@shared/projects'
-import { MAIN_ACCOUNT } from '@shared/accounts'
 import { DEFAULT_VIDEO } from '@shared/video'
 import { DEFAULT_MEETING_SETTINGS } from '@shared/meetings'
 import { DEFAULT_CONTEXT_WARN_TOKENS } from '@shared/economy'
@@ -68,8 +67,8 @@ function migrateSettings(raw: Record<string, unknown> | undefined): Settings {
   // 0.3.8-beta.3: creative floors became the studio of every floor.
   settings.projects = mergeCreativeFloors(settings.projects)
   if (!Array.isArray(settings.accounts)) settings.accounts = []
-  // The main login (~/.claude) is always there, first.
-  if (!settings.accounts.some((a) => a.id === MAIN_ACCOUNT)) settings.accounts = [mainAccount(), ...settings.accounts]
+  // ~/.claude may have been removed on purpose; an office with no account at all gets it back.
+  if (!settings.accounts.length) settings.accounts = [mainAccount()]
   if (!Array.isArray(settings.defaultAccounts)) settings.defaultAccounts = []
   // Older files have no Vídeo section, and up to 0.4.0-beta.15 it had the 3D view's fields (view, shadows):
   // unknown keys are dropped and a bad value falls back to the default.

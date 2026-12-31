@@ -9,7 +9,6 @@ import { Hud } from './ui/hud'
 import { Radio } from './ui/radio'
 import type { DataNotice, ProjectFloor } from '@shared/types'
 import { DEFAULT_VIDEO, effectiveVideo, frameInterval } from '@shared/video'
-import { openAccounts } from './ui/accounts'
 import { openSkull } from './ui/skull'
 import { openRoutines } from './ui/routines'
 import { openReports } from './ui/reports'
@@ -26,11 +25,10 @@ import { isSafe, sizeText } from './ui/backstage/worktrees'
 import { openCoffee } from './ui/coffee'
 import { Computer } from './ui/computer'
 import { mountQuitBanner } from './ui/quit'
-import { openComputers } from './ui/computers'
 import { openFarAgent } from './ui/computers/agent'
 import { mountRemoteRibbon } from './ui/computers/ribbon'
 import { isPeerId } from '@shared/remote'
-import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings } from './ui/modals'
+import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings, type SettingsTab } from './ui/modals'
 import { osText } from './ui/os-text'
 import { openStudio } from './ui/studio'
 import { creativeReady } from '@shared/creative'
@@ -319,6 +317,8 @@ async function boot(): Promise<void> {
   /** An agent of a paired computer has a card that only shows. */
   const openFar = (id: string) => openFarAgent(ui, state, id, (to) => game.focusAgent(to))
 
+  const settings = (tab?: SettingsTab) => openSettings(ui, state, toast, { tab, tour: replayTour })
+
   const hud = new Hud(ui, state, {
     openAgent: (id) => {
       if (isPeerId(id)) {
@@ -330,15 +330,15 @@ async function boot(): Promise<void> {
     },
     focusAgent: (id) => game.focusAgent(id),
     openItem: (agentId, itemId) => openItem(agentId, itemId),
-    settings: (section) => openSettings(ui, state, toast, { section, tour: replayTour }),
+    settings: (tab) => settings(tab),
     goHome: () => game.goHome(),
     zoom: (d) => game.zoom(d),
     toggleNight: () => setNight(!game.engine.night),
     newAgent: () => void newAgent(),
     goFloor: (n) => game.goFloor(n),
     newFloor: () => void newFloor(),
-    accounts: () => openAccounts(ui, state, toast),
-    computers: () => openComputers(ui, state, toast),
+    accounts: () => settings('accounts'),
+    computers: () => settings('computers'),
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),

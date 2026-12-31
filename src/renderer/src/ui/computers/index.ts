@@ -4,7 +4,7 @@ import type { Peer, TailnetDevice } from '@shared/types'
 import type { State } from '../../state'
 import { announce, keepFocus } from '../a11y'
 import { h, icon } from '../dom'
-import { cleanError, confirmDialog, field, modal } from '../modals'
+import { cleanError, confirmDialog, field } from '../modals'
 import './computers.css'
 import { countdown, LINK, RESTING, systemName, tailscaleLine } from './text'
 
@@ -28,12 +28,12 @@ function floorChecks(state: State, picked: string[], onChange: (ids: string[]) =
   return h('div', { class: 'peer-floors' }, row(GROUND_FLOOR_ID, 'Térreo'), ...state.settings.projects.map((p) => row(p.id, p.name)))
 }
 
-export function openComputers(root: HTMLElement, state: State, toast: Toast): void {
-  if (root.querySelector('.backdrop-computers')) return
+/** `leave` = another tab opened: the code only works while it is on the screen. */
+export function computersPanel(root: HTMLElement, state: State, toast: Toast): { el: HTMLElement; leave(): void; dispose(): void } {
   const fail = (err: unknown) => toast(cleanError(err), 'err')
   const run = (job: Promise<unknown>) => void job.catch(fail)
 
-  const body = h('div', { class: 'computers' })
+  const body = h('div', { class: 'computers bridge-box' })
   /** Which screen is open. The two pairing screens keep what was typed: they are drawn once. */
   let screen: 'list' | 'accept' | 'connect' = 'list'
   let drawn = ''
@@ -122,7 +122,8 @@ export function openComputers(root: HTMLElement, state: State, toast: Toast): vo
   const list = () => {
     const { peers, vault } = state.remote
     return [
-      h('p', { class: 'field-hint' }, 'Pareie dois computadores seus pelo Tailscale para ver, daqui, os andares e os agentes do outro. A conversa vai direto de um para o outro, cifrada. Contas, custos e comandos não saem do computador deles.'),
+      h('div', { class: 'bridge-title' }, icon('laptop', 16), 'Computadores'),
+      h('p', { class: 'field-hint' }, 'Pareie dois computadores seus pelo Tailscale para ver, daqui, os andares e os agentes do outro. A conversa vai direto de um para o outro, cifrada. Contas, custos e comandos não saem do computador deles. As mudanças aqui valem na hora.'),
       thisComputer(),
       ...peers.map(peerCard),
       h(
@@ -296,19 +297,18 @@ export function openComputers(root: HTMLElement, state: State, toast: Toast): vo
     if (screen === 'accept' && remote.offer?.guest) announce(`${remote.offer.guest.name} quer ver este escritório.`, 'assertive')
   }
 
-  const close = () => {
-    off()
-    if (clock) clearInterval(clock)
-    if (ending) clearTimeout(ending)
-    // The code only works while it is on the screen.
-    if (screen === 'accept' && state.remote.offer) run(window.office.remoteCancelOffer())
-    el.remove()
-  }
-  const el = modal('Computadores', [body], [h('button', { class: 'btn', type: 'button', onclick: () => close() }, 'Fechar')], () => close())
-  el.classList.add('backdrop-computers')
   const off = state.onChange(render)
-  root.append(el)
   render()
   // Reads Tailscale now; the answer comes as a `remote` event.
   run(window.office.remoteState())
+  return {
+    el: h('div', { class: 'set-sections' }, body),
+    leave: () => (screen === 'accept' ? leaveAccept() : undefined),
+    dispose: () => {
+      off()
+      if (clock) clearInterval(clock)
+      if (ending) clearTimeout(ending)
+      if (screen === 'accept' && state.remote.offer) run(window.office.remoteCancelOffer())
+    },
+  }
 }

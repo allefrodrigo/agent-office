@@ -97,7 +97,7 @@ export class InfoCard {
       const title = [r.name, ...r.u.windows.map((w) => `${w.label} ${w.percent}%`), r.loggedOut ? 'sem login' : ''].filter(Boolean).join(' · ')
       return h('span', { class: `info-chip ctx-${lvl}`, title }, h('span', { class: 'info-px', style: `background:${r.color}` }), r.loggedOut ? '!' : `${top}%`)
     })
-    if (st) chips.push(h('span', { class: `info-chip ctx-${contextLevel(macPct)}`, title: `CPU ${st.cpu}% · RAM ${memPct}%` }, `MAC ${macPct}%`))
+    if (st) chips.push(h('span', { class: `info-chip ctx-${contextLevel(macPct)}`, title: `CPU ${st.cpu}% · RAM ${memPct}%` }, `${text.chip} ${macPct}%`))
     const bg = this.state.backstage
     const loose = bg.filter(isOrphan).length
     if (bg.length) {
@@ -107,7 +107,7 @@ export class InfoCard {
 
     const strip = h(
       'button',
-      { class: 'info-strip', title: this.infoOpen ? 'Recolher' : 'Limites do plano e uso do Mac', onclick: () => this.toggleInfo() },
+      { class: 'info-strip', title: this.infoOpen ? 'Recolher' : text.stripTitle, onclick: () => this.toggleInfo() },
       h('span', { class: 'info-chips' }, ...chips),
       failed.length ? h('span', { class: 'info-stale', title: `Não consegui atualizar: ${failed.map((u) => u.error).join(' · ')}` }, '!') : null,
       icon('chevron', 14),

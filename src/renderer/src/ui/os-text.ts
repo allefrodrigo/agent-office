@@ -6,6 +6,10 @@
 export interface OsText {
   /** Tooltip of the folder path in the agent panel. */
   revealTitle: string
+  /** The computer in the strip at the top: "MAC 31%". */
+  chip: string
+  /** Tooltip of the strip at the top. */
+  stripTitle: string
   /** Tooltip of the CPU bar in the System card. */
   cpuTitle: string
   /** Tooltip of the RAM bar in the System card. */
@@ -26,6 +30,8 @@ const closeGently = (folder: string): string =>
 
 const DARWIN: OsText = {
   revealTitle: 'Mostrar no Finder',
+  chip: 'MAC',
+  stripTitle: 'Limites do plano e uso do Mac',
   cpuTitle: 'Uso de CPU do Mac inteiro',
   ramTitle: 'Memória em uso, como no Monitor de Atividade',
   agentsTitle: AGENTS_TITLE,
@@ -35,6 +41,8 @@ const DARWIN: OsText = {
 
 const WIN32: OsText = {
   revealTitle: 'Mostrar no Explorador',
+  chip: 'PC',
+  stripTitle: 'Limites do plano e uso do computador',
   cpuTitle: 'Uso de CPU do computador inteiro',
   ramTitle: 'Memória em uso, como no Gerenciador de Tarefas',
   agentsTitle: 'Processos do Claude Code: agentes do escritório e sessões do terminal, sem o app Claude Desktop',
@@ -46,6 +54,8 @@ const WIN32: OsText = {
 /** Linux and anything else: neutral texts, no product names. */
 const OTHER: OsText = {
   revealTitle: 'Mostrar na pasta',
+  chip: 'PC',
+  stripTitle: 'Limites do plano e uso do computador',
   cpuTitle: 'Uso de CPU do computador inteiro',
   ramTitle: 'Memória em uso',
   agentsTitle: AGENTS_TITLE,

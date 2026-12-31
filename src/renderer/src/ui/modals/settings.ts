@@ -2,11 +2,12 @@ import { canAddFloor, floorNameFor } from '@shared/projects'
 import type { OfficePermissionMode, ProjectFloor } from '@shared/types'
 import type { State } from '../../state'
 import { DEFAULT_VIDEO, QUALITY_LABELS, QUALITY_PRESETS, qualityOf, type FpsLimit, type Quality, type VideoSettings } from '@shared/video'
-import { openAccounts } from '../accounts'
-import { openComputers } from '../computers'
+import { accountPool } from '@shared/accounts'
+import { accountsPanel } from '../accounts'
+import { computersPanel } from '../computers'
 import { dataSection } from '../data'
 import { h, icon } from '../dom'
-import { updateSettingsBox } from '../updates'
+import { currentUpdate, listen, updateSettingsBox } from '../updates'
 import { wardrobe } from '../wardrobe'
 import { DEFAULT_CONTEXT_WARN_TOKENS } from '@shared/economy'
 import { AUTOSTOP_MIN_RANGE, DEFAULT_MEETING_SETTINGS, LOW_MEMORY_GB, RETENTION_DAYS_RANGE } from '@shared/meetings'
@@ -16,11 +17,17 @@ import { cleanError, field, modal } from './common'
 import { brainFields, meterField, MODES } from './brain'
 import { brandFields } from './brand'
 import { crmFields } from './settings-crm'
+import { settingsTabs, type SettingsTab } from './settings-tabs'
 
-// Configurações: player, defaults, floors, accounts, data, video, meetings, the Chat, the CRM and the terminal bridge.
+// Configurações: one tab per subject. The fields save together on Salvar, whatever tab is open;
+// Contas, Computadores and Dados act right away.
 
-/** `section: 'bridge'` opens scrolled to the terminal sessions box (the dock's gear does it when the bridge fails). */
-export function openSettings(root: HTMLElement, state: State, toast: (t: string, k?: 'info' | 'ok' | 'err') => void, opts: { section?: 'bridge'; tour?: () => void } = {}): void {
+/** Switches the tab of the window already open. */
+let switchTab: ((tab: SettingsTab) => void) | null = null
+
+/** `tab` empty = the one of the last time. */
+export function openSettings(root: HTMLElement, state: State, toast: (t: string, k?: 'info' | 'ok' | 'err') => void, opts: { tab?: SettingsTab; tour?: () => void } = {}): void {
+  if (switchTab) return opts.tab ? switchTab(opts.tab) : undefined
   const s = state.settings
   const closet = wardrobe(s.playerLook)
   const name = h('input', { class: 'input', value: s.playerName, maxlength: 24 })
@@ -101,7 +108,16 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
     close()
   })
 
-  const close = () => el.remove()
+  let accounts: ReturnType<typeof accountsPanel> | null = null
+  let computers: ReturnType<typeof computersPanel> | null = null
+  const close = () => {
+    switchTab = null
+    offState()
+    offUpdate()
+    accounts?.dispose()
+    computers?.dispose()
+    el.remove()
+  }
   const save = h('button', { class: 'btn btn-primary' }, icon('check', 16), 'Salvar')
   // A refused save (the main process says why) keeps the window open with what was typed.
   const saveAll = () =>
@@ -138,127 +154,167 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
     }
   })
 
+  const section = (ic: string, title: string, hint: string | null, ...body: (HTMLElement | null)[]) =>
+    h('div', { class: 'bridge-box' }, h('div', { class: 'bridge-title' }, icon(ic, 16), title), hint ? h('div', { class: 'field-hint' }, hint) : null, ...body)
+
+  const frame = settingsTabs(
+    [
+      {
+        id: 'you',
+        label: 'Você',
+        icon: 'user',
+        build: () => [
+          section(
+            'user',
+            'Você',
+            null,
+            h('div', { class: 'look-editor-2d' }, field('Seu nome', name), closet.el),
+            h('label', { class: 'check' }, notify, 'Notificar quando um agente precisar de mim ou terminar'),
+          ),
+        ],
+      },
+      {
+        id: 'agents',
+        label: 'Agentes',
+        icon: 'bot',
+        alert: () => (state.bridge.installed && !state.bridge.listening ? 'a ponte do terminal parou' : undefined),
+        build: () => [
+          section(
+            'bot',
+            'Como um agente novo começa',
+            'Vale para quem você contratar daqui em diante. Na contratação dá para escolher outro.',
+            h('div', { class: 'field-row' }, field('Modelo padrão', brain.model), field('Permissão padrão', mode)),
+            meterField('Esforço padrão', brain.meter),
+          ),
+          section(
+            'terminal',
+            'Sessões do Claude Code no terminal',
+            'Adiciona hooks HTTP em ~/.claude/settings.json. Cada `claude` aberto no terminal aparece como agente, e os pedidos de permissão vêm até você aqui. Com o app fechado, o terminal funciona normal.',
+            h('div', { class: 'bridge-row' }, bridgeStatus, bridgeBtn),
+          ),
+        ],
+      },
+      {
+        id: 'economy',
+        label: 'Economia de tokens',
+        icon: 'coin',
+        build: () => [
+          section(
+            'coin',
+            'Economia de tokens',
+            'O que mais gasta é a memória: cada chamada relê a conversa inteira, e um agente parado por mais de 1h paga para recarregá-la. Limpe entre tarefas diferentes.',
+            h(
+              'div',
+              { class: 'field-row' },
+              field('Teto de custo por dia (US$)', daily, 'O escritório todo. Ao chegar nele, os agentes param até a meia-noite. 0 = sem teto.'),
+              field('Teto de custo por agente (US$)', budget, 'Ao chegar nele, o agente para e avisa. 0 = sem teto.'),
+            ),
+            h(
+              'div',
+              { class: 'field-row' },
+              field('Avisar memória acima de (mil tokens)', warnK, 'O painel sugere limpar ou compactar. 0 = só pela porcentagem.'),
+              field('Subagentes ao mesmo tempo', maxSubs, 'Por agente. 0 = limite do Claude Code (20).'),
+            ),
+            h('label', { class: 'check' }, freshTicket, 'Ticket delegado a um agente que já está aqui começa conversa nova'),
+            h('label', { class: 'check' }, freshSquad, 'Cada ciclo de squad começa conversa nova (a memória do squad fica nos arquivos)'),
+            h('label', { class: 'check' }, coldAsk, 'Perguntar antes de acordar um agente com memória fria e grande'),
+          ),
+        ],
+      },
+      {
+        id: 'accounts',
+        label: 'Contas',
+        icon: 'key',
+        // Only the accounts new agents would run on: an extra one without login bothers nobody.
+        alert: () => (accountPool(state.settings, undefined).some((id) => state.accounts.find((a) => a.id === id)?.loggedIn === false) ? 'a conta em uso está sem login' : undefined),
+        build: () => [(accounts = accountsPanel(root, state, toast)).el],
+      },
+      {
+        id: 'floors',
+        label: 'Andares',
+        icon: 'layers',
+        group: true,
+        build: () => [
+          section(
+            'layers',
+            'Andares por projeto',
+            'Cada andar é uma pasta de projeto: quem você contrata ou chama lá trabalha nela. Se a pasta tiver squads (squads/<code>/squad.yaml), a Diretoria do andar contrata um orquestrador com o squad.',
+            floorList,
+            addFloor,
+          ),
+        ],
+      },
+      { id: 'meetings', label: 'Reuniões', icon: 'mic', build: () => [meetings.el] },
+      { id: 'chat', label: 'Chat', icon: 'message', build: () => [chat.el] },
+      { id: 'crm', label: 'CRM', icon: 'users', build: () => [crm.el] },
+      {
+        id: 'computers',
+        label: 'Computadores',
+        icon: 'laptop',
+        group: true,
+        build: () => [(computers = computersPanel(root, state, toast)).el],
+        leave: () => computers?.leave(),
+      },
+      { id: 'video', label: 'Vídeo', icon: 'gauge', build: () => [video.el] },
+      { id: 'data', label: 'Dados', icon: 'archive', build: () => [dataSection(toast)] },
+      {
+        id: 'help',
+        label: 'Ajuda e versão',
+        icon: 'help',
+        alert: () => (currentUpdate().state === 'ready' ? 'versão nova pronta' : undefined),
+        build: () => [
+          updates.el,
+          section(
+            'help',
+            'Ajuda',
+            'O app grava um log dos erros (sem prompts nem tokens). Ao relatar um problema, cole o diagnóstico: versão, sistema, versão do Claude Code e as últimas 200 linhas do log.',
+            h(
+              'div',
+              { class: 'bridge-row bridge-row-start' },
+              h('button', { class: 'btn', type: 'button', onclick: () => window.office.openLogs().catch((err) => toast(cleanError(err), 'err')) }, icon('folder', 14), 'Abrir pasta de logs'),
+              h(
+                'button',
+                {
+                  class: 'btn',
+                  type: 'button',
+                  onclick: async () => {
+                    try {
+                      await window.office.copyDiagnostics()
+                      toast('Diagnóstico copiado. Cole no relato do problema.', 'ok')
+                    } catch (err) {
+                      toast(cleanError(err), 'err')
+                    }
+                  },
+                },
+                icon('copy', 14),
+                'Copiar diagnóstico',
+              ),
+              opts.tour
+                ? h(
+                    'button',
+                    {
+                      class: 'btn',
+                      type: 'button',
+                      onclick: () => {
+                        close()
+                        opts.tour?.()
+                      },
+                    },
+                    icon('walk', 14),
+                    'Rever o tour',
+                  )
+                : null,
+            ),
+          ),
+        ],
+      },
+    ],
+    opts.tab,
+  )
+
   const el = modal(
     'Configurações',
-    [
-      h('div', { class: 'look-editor-2d' }, field('Seu nome', name), closet.el),
-      h('div', { class: 'field-row' }, field('Modelo padrão', brain.model), field('Permissão padrão', mode)),
-      meterField('Esforço padrão', brain.meter),
-      h('label', { class: 'check' }, notify, 'Notificar quando um agente precisar de mim ou terminar'),
-      video.el,
-      meetings.el,
-      chat.el,
-      crm.el,
-      h(
-        'div',
-        { class: 'bridge-box' },
-        h('div', { class: 'bridge-title' }, icon('users', 16), 'Andares por projeto'),
-        h(
-          'div',
-          { class: 'field-hint' },
-          'Cada andar é uma pasta de projeto: quem você contrata ou chama lá trabalha nela. Se a pasta tiver squads (squads/<code>/squad.yaml), a Diretoria do andar contrata um orquestrador com o squad.',
-        ),
-        floorList,
-        addFloor,
-      ),
-      h(
-        'div',
-        { class: 'bridge-box' },
-        h('div', { class: 'bridge-title' }, icon('coin', 16), 'Economia de tokens'),
-        h(
-          'div',
-          { class: 'field-hint' },
-          'O que mais gasta é a memória: cada chamada relê a conversa inteira, e um agente parado por mais de 1h paga para recarregá-la. Limpe entre tarefas diferentes.',
-        ),
-        h(
-          'div',
-          { class: 'field-row' },
-          field('Teto de custo por dia (US$)', daily, 'O escritório todo. Ao chegar nele, os agentes param até a meia-noite. 0 = sem teto.'),
-          field('Teto de custo por agente (US$)', budget, 'Ao chegar nele, o agente para e avisa. 0 = sem teto.'),
-        ),
-        h(
-          'div',
-          { class: 'field-row' },
-          field('Avisar memória acima de (mil tokens)', warnK, 'O painel sugere limpar ou compactar. 0 = só pela porcentagem.'),
-          field('Subagentes ao mesmo tempo', maxSubs, 'Por agente. 0 = limite do Claude Code (20).'),
-        ),
-        h('label', { class: 'check' }, freshTicket, 'Ticket delegado a um agente que já está aqui começa conversa nova'),
-        h('label', { class: 'check' }, freshSquad, 'Cada ciclo de squad começa conversa nova (a memória do squad fica nos arquivos)'),
-        h('label', { class: 'check' }, coldAsk, 'Perguntar antes de acordar um agente com memória fria e grande'),
-      ),
-      h(
-        'div',
-        { class: 'bridge-box' },
-        h('div', { class: 'bridge-title' }, icon('users', 16), 'Contas do Claude'),
-        h(
-          'div',
-          { class: 'field-hint' },
-          `${s.accounts.length === 1 ? 'Uma conta' : `${s.accounts.length} contas`}. Adicione outras para separar projetos ou revezar quando uma bater o limite de 5h.`,
-        ),
-        h('div', { class: 'bridge-row' }, h('button', { class: 'btn', type: 'button', onclick: () => openAccounts(root, state, toast) }, 'Gerenciar contas')),
-      ),
-      h(
-        'div',
-        { class: 'bridge-box' },
-        h('div', { class: 'bridge-title' }, icon('laptop', 16), 'Computadores'),
-        h('div', { class: 'field-hint' }, 'Veja daqui os andares e os agentes do Agent Office de outro computador seu, pelo Tailscale.'),
-        h('div', { class: 'bridge-row' }, h('button', { class: 'btn', type: 'button', onclick: () => openComputers(root, state, toast) }, state.remote.peers.length ? 'Gerenciar computadores' : 'Parear um computador')),
-      ),
-      h(
-        'div',
-        { class: 'bridge-box bridge-terminal' },
-        h('div', { class: 'bridge-title' }, icon('terminal', 16), 'Sessões do Claude Code no terminal'),
-        h(
-          'div',
-          { class: 'field-hint' },
-          'Adiciona hooks HTTP em ~/.claude/settings.json. Cada `claude` aberto no terminal aparece como agente, e os pedidos de permissão vêm até você aqui. Com o app fechado, o terminal funciona normal.',
-        ),
-        h('div', { class: 'bridge-row' }, bridgeStatus, bridgeBtn),
-      ),
-      dataSection(toast),
-      h(
-        'div',
-        { class: 'bridge-box bridge-help' },
-        h('div', { class: 'bridge-title' }, icon('alert', 16), 'Ajuda'),
-        h(
-          'div',
-          { class: 'field-hint' },
-          'O app grava um log dos erros (sem prompts nem tokens). Ao relatar um problema, cole o diagnóstico: versão, sistema, versão do Claude Code e as últimas 200 linhas do log.',
-        ),
-        h(
-          'div',
-          { class: 'bridge-row bridge-row-start' },
-          h('button', {
-            class: 'btn',
-            type: 'button',
-            onclick: () => window.office.openLogs().catch((err) => toast(cleanError(err), 'err')),
-          }, icon('folder', 14), 'Abrir pasta de logs'),
-          h('button', {
-            class: 'btn',
-            type: 'button',
-            onclick: async () => {
-              try {
-                await window.office.copyDiagnostics()
-                toast('Diagnóstico copiado. Cole no relato do problema.', 'ok')
-              } catch (err) {
-                toast(cleanError(err), 'err')
-              }
-            },
-          }, icon('copy', 14), 'Copiar diagnóstico'),
-          opts.tour
-            ? h('button', {
-                class: 'btn',
-                type: 'button',
-                onclick: () => {
-                  close()
-                  opts.tour?.()
-                },
-              }, icon('walk', 14), 'Rever o tour')
-            : null,
-        ),
-      ),
-      updates.el,
-    ],
+    [frame.el],
     [
       h('span', { class: 'app-version', title: `Build de ${__APP_BUILD__}` }, `Agent Office v${__APP_VERSION__} · build ${__APP_BUILD__}`),
       h('button', { class: 'btn', onclick: close }, 'Cancelar'),
@@ -266,8 +322,12 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
     ],
     close,
   )
+  el.classList.add('backdrop-settings')
+  const offState = state.onChange(frame.alerts)
+  const offUpdate = listen(frame.alerts)
   root.append(el)
-  if (opts.section === 'bridge') el.querySelector('.bridge-terminal')?.scrollIntoView({ block: 'start' })
+  frame.focus()
+  switchTab = frame.show
 }
 
 /**
@@ -417,9 +477,13 @@ function meetingFields(
     h('div', { class: 'bridge-title' }, icon('mic', 16), 'Reuniões'),
     h('div', { class: 'field-hint' }, 'A transcrição roda no seu computador com o whisper. Só o texto (notas, transcrição e ata) vai para o Claude, quando você gera a ata ou pergunta.'),
     h('div', { class: 'field-row' }, field('Idioma das reuniões', lang), field('Fontes padrão', sources)),
-    field('Modelo do whisper', model, modelHint),
-    h('div', { class: 'field-row' }, field('Modelo do Claude para a ata', ataModel), field('Encerrar sozinho após (minutos sem fala)', autoStop, `De ${AUTOSTOP_MIN_RANGE.min} a ${AUTOSTOP_MIN_RANGE.max}.`)),
-    field('Apagar reuniões com mais de (dias)', retention, '0 = nunca apagar.'),
+    h('div', { class: 'field-row' }, field('Modelo do whisper', model, modelHint), field('Modelo do Claude para a ata', ataModel)),
+    h(
+      'div',
+      { class: 'field-row' },
+      field('Encerrar sozinho após (minutos sem fala)', autoStop, `De ${AUTOSTOP_MIN_RANGE.min} a ${AUTOSTOP_MIN_RANGE.max}.`),
+      field('Apagar reuniões com mais de (dias)', retention, '0 = nunca apagar.'),
+    ),
     h('label', { class: 'check' }, autoAta, 'Gerar a ata ao encerrar'),
     h('label', { class: 'check' }, dnd, 'Não perturbe durante a reunião: pedidos e entregas vão para a caixa de entrada'),
     h('label', { class: 'check' }, keepAudio, 'Guardar o áudio depois de transcrever'),

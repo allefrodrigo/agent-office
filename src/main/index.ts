@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, session, type NativeImage } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, Notification, powerMonitor, session, shell, type NativeImage } from 'electron'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -516,7 +516,7 @@ app.whenReady().then(async () => {
 
   const usage = new UsageMonitor(() => store.settings.accounts)
   usage.on('usage', (u) => broadcast({ type: 'usage', usage: u }))
-  const accounts = new Accounts(() => store.settings, () => usage.current())
+  const accounts = new Accounts(() => store.settings, () => usage.current(), (file) => shell.openPath(file))
   manager.accounts = accounts
   accounts.on('changed', (a) => broadcast({ type: 'accounts', accounts: a }))
   // A limit hit moves the numbers: read them again.

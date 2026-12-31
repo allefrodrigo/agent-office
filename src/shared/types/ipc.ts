@@ -305,9 +305,13 @@ export interface OfficeAPI {
   checkAccounts(): Promise<AccountStatus[]>
   /** A new Claude account: makes its config folder; log in next. */
   addAccount(name: string): Promise<Settings>
-  /** Forgets the account. Its config folder stays on disk. */
+  /** Forgets the account (never the last one). Its config folder stays on disk. */
   removeAccount(id: string): Promise<Settings>
-  /** Opens a terminal running `claude auth login` for the account (macOS). */
+  /** Makes it the first account: agents run on it when nobody picked another. */
+  leadAccount(id: string): Promise<Settings>
+  /** Brings back ~/.claude, the terminal's login, after it was removed. */
+  restoreMainAccount(): Promise<Settings>
+  /** Opens a terminal running `claude auth login` for the account (macOS and Windows). */
   loginAccount(id: string): Promise<{ ok: boolean; message?: string }>
   /** Accounts of a project floor, or of everything outside the floors (null). Empty = the default. */
   setAccountPool(floorId: string | null, ids: string[]): Promise<Settings>

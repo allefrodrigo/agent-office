@@ -19,3 +19,10 @@ export function resumeCommand(platform: string, cwd: string | undefined, session
   if (platform === 'win32') return `Set-Location -LiteralPath '${cwd.replace(PS_QUOTES, (q) => q + q)}'; ${resume}`
   return `cd '${cwd.replace(/'/g, `'\\''`)}' && ${resume}`
 }
+
+/** Command that opens Claude Code on an account; `dir` = its config folder, missing for ~/.claude. */
+export function accountCommand(platform: string, dir: string | undefined): string {
+  if (!dir || CONTROL.test(dir)) return 'claude'
+  if (platform === 'win32') return `$env:CLAUDE_CONFIG_DIR = '${dir.replace(PS_QUOTES, (q) => q + q)}'; claude`
+  return `CLAUDE_CONFIG_DIR='${dir.replace(/'/g, `'\\''`)}' claude`
+}

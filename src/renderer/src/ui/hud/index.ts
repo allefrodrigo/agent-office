@@ -1,5 +1,6 @@
 import { canAddFloor } from '@shared/projects'
 import type { AgentStatus, AgentSummary } from '@shared/types'
+import type { SettingsTab } from '../modals'
 import type { State } from '../../state'
 import { DEFAULT_BRAND } from '../../world/brand'
 import { isPeerId } from '@shared/remote'
@@ -17,8 +18,8 @@ export interface HudActions {
   openAgent(id: string): void
   focusAgent(id: string): void
   openItem(agentId: string, itemId: string): void
-  /** Configurações; `'bridge'` opens it scrolled to the terminal sessions. */
-  settings(section?: 'bridge'): void
+  /** Configurações, on a tab (missing = the one of the last time). */
+  settings(tab?: SettingsTab): void
   goHome(): void
   zoom(delta: number): void
   /** Modo noturno on or off; returns the new state. */
@@ -150,7 +151,7 @@ export class Hud {
     this.inboxBadge = h('span', { class: 'badge hidden' })
     this.inboxBtn = h('button', { class: 'dock-btn', 'data-tour': 'inbox', title: 'Caixa de entrada (I)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => this.toggleInbox() }, icon('inbox'), this.inboxBadge)
     this.gearAlert = h('span', { class: 'dock-alert hidden' })
-    this.gearBtn = h('button', { class: 'dock-btn', title: 'Configurações', onclick: () => actions.settings(this.bridgeFailing() ? 'bridge' : undefined) }, icon('gear'), this.gearAlert)
+    this.gearBtn = h('button', { class: 'dock-btn', title: 'Configurações', onclick: () => actions.settings(this.bridgeFailing() ? 'agents' : undefined) }, icon('gear'), this.gearAlert)
     this.boardBadge = h('span', { class: 'badge badge-review hidden' })
     this.boardBtn = h('button', { class: 'dock-btn', 'data-tour': 'board', title: 'Quadro de tickets (T)', onclick: () => actions.board() }, icon('kanban'), this.boardBadge)
     this.dockName = h('span', { class: 'dock-name' })

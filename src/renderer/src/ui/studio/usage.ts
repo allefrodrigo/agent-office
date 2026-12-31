@@ -1,3 +1,4 @@
+import { accountPool } from '@shared/accounts'
 import type { CodexUsage } from '@shared/creative'
 import type { ProjectFloor } from '@shared/types'
 import type { State } from '../../state'
@@ -37,7 +38,7 @@ export function usageStrip(state: State, floor: ProjectFloor, onSummary?: (text:
   const el = h('div', { class: 'st-usage' })
   const render = () => {
     if (!el.isConnected && el.childElementCount) return void listeners.delete(render)
-    const accountId = floor.accounts?.[0] ?? state.settings.defaultAccounts?.[0] ?? 'main'
+    const accountId = accountPool(state.settings, floor.cwd)[0]
     const claude = state.usage.find((u) => u.accountId === accountId) ?? state.usage[0]
     const cx = codex
     const eleven = lastStatus()?.elevenlabs

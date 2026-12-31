@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
-import { MAIN_ACCOUNT } from '@shared/accounts'
+import { MAIN_ACCOUNT, TERMINAL_NAME, withLeadAccount, withoutAccount } from '@shared/accounts'
+import { mainAccount } from '../accounts'
 import { accountNameSchema, cleanAccountIds, floorIdSchema, parse } from '../validate'
 import { id, type IpcContext } from './context'
 
@@ -7,30 +8,31 @@ import { id, type IpcContext } from './context'
 export function registerAccountsIpc(ctx: IpcContext): void {
   const { store, usage, accounts, broadcast } = ctx
   ipcMain.handle('office:checkAccounts', () => accounts.check())
+  /** Saves a changed account list and tells the window; `fresh` = there is a new login to read. */
+  const save = (settings: typeof store.settings, fresh = false) => {
+    store.settings = settings
+    broadcast({ type: 'settings', settings })
+    if (fresh) {
+      void accounts.check()
+      void usage.refresh()
+    } else {
+      broadcast({ type: 'accounts', accounts: accounts.statuses() })
+      broadcast({ type: 'usage', usage: usage.current() })
+    }
+    return settings
+  }
   ipcMain.handle('office:addAccount', (_e, name: unknown) => {
     const account = accounts.create(accountNameSchema.parse(name))
-    store.settings = { ...store.settings, accounts: [...store.settings.accounts, account] }
-    broadcast({ type: 'settings', settings: store.settings })
-    void accounts.check()
-    void usage.refresh()
-    return store.settings
+    return save({ ...store.settings, accounts: [...store.settings.accounts, account] }, true)
   })
-  ipcMain.handle('office:removeAccount', (_e, raw: unknown) => {
-    const gone = id(raw)
-    if (gone === MAIN_ACCOUNT) throw new Error('A conta principal não pode ser removida.')
+  // ~/.claude again, after it was removed. It comes back last: the lead account does not change.
+  ipcMain.handle('office:restoreMainAccount', () => {
     const s = store.settings
-    const drop = (ids?: string[]) => ids?.filter((x) => x !== gone)
-    store.settings = {
-      ...s,
-      accounts: s.accounts.filter((a) => a.id !== gone),
-      defaultAccounts: drop(s.defaultAccounts) ?? [],
-      projects: s.projects.map((p) => ({ ...p, accounts: drop(p.accounts) })),
-    }
-    broadcast({ type: 'settings', settings: store.settings })
-    broadcast({ type: 'accounts', accounts: accounts.statuses() })
-    broadcast({ type: 'usage', usage: usage.current() })
-    return store.settings
+    if (s.accounts.some((a) => a.id === MAIN_ACCOUNT)) return s
+    return save({ ...s, accounts: [...s.accounts, { ...mainAccount(), name: TERMINAL_NAME }] }, true)
   })
+  ipcMain.handle('office:removeAccount', (_e, raw: unknown) => save(withoutAccount(store.settings, id(raw))))
+  ipcMain.handle('office:leadAccount', (_e, raw: unknown) => save(withLeadAccount(store.settings, id(raw))))
   ipcMain.handle('office:loginAccount', (_e, raw: unknown) => accounts.login(id(raw)))
   ipcMain.handle('office:setAccountPool', (_e, rawFloor: unknown, ids: unknown) => {
     const floorId = parse(floorIdSchema, rawFloor, 'Esse andar não existe mais.')

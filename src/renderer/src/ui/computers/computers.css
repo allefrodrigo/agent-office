@@ -1,8 +1,4 @@
-/* ---------- Computadores: the window, the remote agent card, the strips at the top ---------- */
-
-.backdrop-computers .modal {
-  width: min(600px, calc(100vw - 32px));
-}
+/* ---------- Computadores: the tab, the remote agent card, the strips at the top ---------- */
 
 .computers {
   display: flex;
