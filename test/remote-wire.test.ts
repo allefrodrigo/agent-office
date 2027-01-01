@@ -520,7 +520,9 @@ describe('quem não foi convidado', () => {
   })
 
   it('quem conecta e fica calado cai em segundos, e poucos cabem ao mesmo tempo', async () => {
-    const { port } = await paired()
+    const { port, host } = await paired()
+    // A conexão que pareou ainda ocupa um lugar até fechar, e no Windows ela demora mais.
+    await until(() => host['strangers'].size === 0)
     const gone: number[] = []
     const ends: Promise<Buffer>[] = []
     await Promise.all(Array.from({ length: 8 }, async (_, i) => void ends.push(hungUp(await call(port)).then((b) => (gone.push(i), b)))))
