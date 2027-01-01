@@ -1,7 +1,8 @@
 // Every argument from the renderer passes through validate.ts first (in crm/api.ts).
-import { app, dialog, ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { crmApi, type CrmApi, type CrmApiDeps, type CrmDialogs } from '../crm/api'
+import { openPaths, savePath } from '../native'
 import type { IpcContext } from './context'
 
 /** Sala de CRM, phase 1: the channels the preload uses, by name. Exported for the tests. */
@@ -33,16 +34,11 @@ export function crmHandlers(api: CrmApi): Record<string, (...args: unknown[]) =>
 function electronDialogs(win: IpcContext['win']): CrmDialogs {
   return {
     save: async (o) => {
-      const w = win()
-      const opts = { title: o.title, defaultPath: join(app.getPath('documents'), o.defaultName), filters: o.filters }
-      const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
-      return r.canceled || !r.filePath ? null : r.filePath
+      return savePath(win(), { title: o.title, defaultPath: join(app.getPath('documents'), o.defaultName), filters: o.filters })
     },
     open: async (o) => {
-      const w = win()
-      const opts = { title: o.title, properties: ['openFile' as const], filters: o.filters }
-      const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
-      return r.canceled ? null : (r.filePaths[0] ?? null)
+      const [file] = await openPaths(win(), { title: o.title, properties: ['openFile'], filters: o.filters })
+      return file ?? null
     },
   }
 }

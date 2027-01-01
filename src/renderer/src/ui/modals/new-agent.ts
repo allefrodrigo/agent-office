@@ -9,6 +9,7 @@ import { MicButton } from '../voice'
 import { templatesTab } from '../templates'
 import { cleanError, field, LAST_CWD, modal } from './common'
 import { brainFields, meterField, MODES } from './brain'
+import { onPhone } from '../phone'
 
 // "Novo agente": call an agent into a folder (Conversar), hire one with a task, or a template.
 
@@ -160,7 +161,7 @@ export function openNewAgent(
     // dictate the task: the mic sits beside the button that sends it
     const taskMic = new MicButton(task)
     const tabHint = h('div', { class: 'field-hint' })
-    const send = state.platform === 'darwin' ? '⌘↩' : 'Ctrl+Enter'
+    const keys = onPhone() ? '' : ` ${state.platform === 'darwin' ? '⌘↩' : 'Ctrl+Enter'} contrata.`
 
     const segBtn = (label: string, title: string, onclick: () => void) => h('button', { class: 'seg-btn', type: 'button', title, onclick }, label)
     const talkBtn = segBtn('Conversar', 'Sem tarefa: ele chega e o painel abre para você digitar', () => setTab('summon', true))
@@ -201,9 +202,9 @@ export function openNewAgent(
       templates.el.classList.toggle('hidden', !byTemplate)
       go.replaceChildren(...(hire || byTemplate ? [icon('plus', 16), 'Contratar'] : [icon('terminal', 15), 'Chamar']))
       tabHint.textContent = byTemplate
-        ? `Ele chega com as escolhas do modelo; sem instrução base, digite a tarefa. ${send} contrata.`
+        ? `Ele chega com as escolhas do modelo; sem instrução base, digite a tarefa.${keys}`
         : hire
-          ? `Ele sobe pelo elevador e já começa. ${send} contrata.`
+          ? `Ele sobe pelo elevador e já começa.${keys}`
           : 'Sem tarefa: ele chega e o painel abre para você digitar.'
       if (hire) task.focus()
       else if (byTemplate) templates.focus()

@@ -3,8 +3,15 @@ import * as L from '../world/layout'
 import { GameComputers } from './computers'
 import { SKULL_HOME, type Point } from './types'
 
-/** Camera and input: keys, drag to pan, wheel to zoom, clicks and the hover outline. */
+/** How far a press may move and still be a click: a finger is less steady than a mouse. */
+const SLOP = { mouse: 5, touch: 12 }
+
+/** Camera and input: keys, drag to pan, wheel or two fingers to zoom, clicks and the hover outline. */
 export abstract class GameInput extends GameComputers {
+  /** Fingers on the map, and the pinch of the first two. */
+  private fingers = new Map<number, Point>()
+  private pinch: { gap: number; zoom: number; x: number; y: number } | null = null
+
   // ---------- input ----------
 
   protected bindInput(el: HTMLElement): void {
@@ -29,14 +36,21 @@ export abstract class GameInput extends GameComputers {
 
     el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('pointerdown', (e) => {
-      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button }
       el.setPointerCapture(e.pointerId)
+      if (e.pointerType === 'touch') {
+        this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        if (this.fingers.size > 1) return this.startPinch()
+      }
+      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button }
     })
     el.addEventListener('pointermove', (e) => {
+      const touch = e.pointerType === 'touch'
+      if (this.fingers.has(e.pointerId)) this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.pinch) return this.movePinch()
       if (this.dragging) {
         const dx = e.clientX - this.dragging.x
         const dy = e.clientY - this.dragging.y
-        if (this.dragging.moved || Math.hypot(dx, dy) > 5) {
+        if (this.dragging.moved || Math.hypot(dx, dy) > (touch ? SLOP.touch : SLOP.mouse)) {
           this.dragging.moved = true
           this.follow = false
           this.watch = null
@@ -45,9 +59,20 @@ export abstract class GameInput extends GameComputers {
           this.dragging.y = e.clientY
         }
       }
-      this.updateHover(e.clientX, e.clientY)
+      // A finger does not hover: the outline would stay where it last was.
+      if (!touch) this.updateHover(e.clientX, e.clientY)
+    })
+    const lift = (e: PointerEvent) => {
+      this.fingers.delete(e.pointerId)
+      // The finger left after a pinch neither drags nor clicks.
+      if (this.fingers.size < 2) this.pinch = null
+    }
+    el.addEventListener('pointercancel', (e) => {
+      lift(e)
+      this.dragging = null
     })
     el.addEventListener('pointerup', (e) => {
+      lift(e)
       const d = this.dragging
       this.dragging = null
       if (!d || d.moved || d.button !== 0) return
@@ -69,6 +94,27 @@ export abstract class GameInput extends GameComputers {
       },
       { passive: false },
     )
+  }
+
+  private twoFingers(): { gap: number; x: number; y: number } {
+    const [a, b] = [...this.fingers.values()]
+    return { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  }
+
+  private startPinch(): void {
+    this.dragging = null
+    this.pinch = { ...this.twoFingers(), zoom: this.engine.zoom }
+  }
+
+  private movePinch(): void {
+    const p = this.pinch!
+    const now = this.twoFingers()
+    this.follow = false
+    this.watch = null
+    this.engine.pan(now.x - p.x, now.y - p.y)
+    this.engine.zoomTo((p.zoom * now.gap) / p.gap, now.x, now.y)
+    p.x = now.x
+    p.y = now.y
   }
 
   /** Helpers answer with their parent's id, plus their own in `helper`. */
@@ -220,6 +266,15 @@ export abstract class GameInput extends GameComputers {
   spotOnPage(id: string): Point | null {
     const p = this.player.floor === 0 ? this.tourSpot(id) : null
     return p ? this.engine.project(p) : null
+  }
+
+  /** The phone opens over the middle of the floor, one step closer than the whole of it: the tags need the room. */
+  overview(): void {
+    this.follow = false
+    this.watch = null
+    this.engine.zoomStep(1)
+    this.engine.jumpTo(L.W / 2, L.H / 2)
+    this.wake(1500)
   }
 
   /** The camera follows the player again (the tour ended). */

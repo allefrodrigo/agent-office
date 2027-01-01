@@ -1,6 +1,7 @@
-import { app, dialog, type BrowserWindow } from 'electron'
+import { app, type BrowserWindow } from 'electron'
 import type { AgentSummary, BgProcess, QuitWait } from '@shared/types'
 import { log } from './log'
+import { messageBox } from './native'
 
 export interface QuitDeps {
   win: () => BrowserWindow | null
@@ -53,7 +54,7 @@ const settle = (p: Promise<unknown>, ms: number) => Promise.race([p.catch(() => 
  */
 export class QuitFlow {
   private allowed = false
-  private asking = false
+  private asking: { phone: boolean; over: AbortController } | null = null
   private wait: { stopBg: boolean; timer: NodeJS.Timeout } | null = null
 
   constructor(private deps: QuitDeps) {}
@@ -74,17 +75,22 @@ export class QuitFlow {
     return true
   }
 
-  async ask(): Promise<'quit' | 'waiting' | 'cancelled'> {
-    if (this.asking) return 'cancelled'
-    this.asking = true
+  async ask(phone = false): Promise<'quit' | 'waiting' | 'cancelled'> {
+    if (this.asking && !this.asking.phone) {
+      if (phone) throw new Error('A pergunta para fechar o app já está aberta no computador.')
+      return 'cancelled'
+    }
+    // A phone asked and nobody answered yet, maybe ever: whoever asks now decides, on their own screen.
+    this.asking?.over.abort()
+    const mine = (this.asking = { phone, over: new AbortController() })
     try {
-      return await this.dialog()
+      return await this.dialog(phone ? mine.over.signal : undefined)
     } finally {
-      this.asking = false
+      if (this.asking === mine) this.asking = null
     }
   }
 
-  private async dialog(): Promise<'quit' | 'waiting' | 'cancelled'> {
+  private async dialog(signal?: AbortSignal): Promise<'quit' | 'waiting' | 'cancelled'> {
     const working = this.deps.working()
     const pending = this.deps.pending()
     const bg = this.deps.background()
@@ -96,7 +102,7 @@ export class QuitFlow {
           checkboxChecked: true,
         }
       : {}
-    const box = (opts: Electron.MessageBoxOptions) => (win ? dialog.showMessageBox(win, opts) : dialog.showMessageBox(opts))
+    const box = (opts: Electron.MessageBoxOptions) => messageBox(win, signal ? { ...opts, signal } : opts)
 
     if (!working.length && !pending) {
       const r = await box({

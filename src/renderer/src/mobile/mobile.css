@@ -1,0 +1,790 @@
+/*
+ * The office on the phone. The page is the computer's own, so this file only moves and resizes what
+ * already exists: `.mobile` = any browser page, `.phone` = a phone's screen (a tablet keeps the
+ * window's layout). Loaded after every other style.
+ */
+
+body.mobile {
+  --bar-h: 60px;
+  --top-h: 48px;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  /* the office's rooms end where the bars begin */
+  --above: calc(var(--top-h) + var(--safe-t));
+  --below: calc(var(--bar-h) + var(--safe-b));
+  /* what the keyboard leaves (boot.ts) */
+  --vh: 100dvh;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+/* The map takes the drag and the pinch; the page never scrolls nor zooms under it. */
+body.mobile #world,
+body.mobile .world-canvas {
+  touch-action: none;
+}
+
+/*
+ * The iPhone's keyboard covers the page instead of shrinking it. While it is up, everything fixed
+ * is placed inside what is left: a transformed element holds its fixed children.
+ */
+body.phone.kb :is(#ui, #mobile-asks) {
+  position: fixed;
+  inset: var(--vt, 0) 0 auto;
+  height: var(--vh);
+  transform: translateZ(0);
+}
+
+body.phone.kb {
+  --safe-b: 0px;
+}
+
+body.phone.kb .mb-bar {
+  display: none;
+}
+
+/* iOS only selects text and shows the keyboard where it may. */
+body.mobile :is(input, textarea, [contenteditable]) {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+#mobile-wait {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 32px;
+  background: #12132e;
+  color: #e6dfc4;
+  font-size: 16px;
+  text-align: center;
+}
+
+#mobile-wait img {
+  image-rendering: pixelated;
+}
+
+#mobile-wait p {
+  max-width: 34ch;
+  margin: 0;
+}
+
+/* ---------- the computer's own questions ---------- */
+
+#mobile-asks:empty {
+  display: none;
+}
+
+#mobile-asks .backdrop {
+  z-index: 200;
+}
+
+.folder-places {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  margin-inline: -18px;
+  padding-inline: 18px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.chip-btn {
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.06);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.folder-path {
+  color: var(--muted);
+  font: 13px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+
+.folder-note {
+  color: var(--red-text);
+}
+
+.folder-note:empty {
+  display: none;
+}
+
+.folder-list {
+  flex: 1;
+  min-height: 180px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow-y: auto;
+}
+
+.folder-list[aria-busy] {
+  opacity: 0.5;
+}
+
+.folder-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.folder-row .icon {
+  color: var(--amber);
+}
+
+.folder-empty {
+  margin: 0;
+  padding: 16px;
+  color: var(--muted);
+}
+
+.up-bar {
+  width: 100%;
+  height: 10px;
+  accent-color: var(--accent);
+}
+
+.copy-text {
+  max-height: 40vh;
+  margin: 0;
+  overflow: auto;
+  color: var(--muted);
+  font: 12px/1.5 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- bars ---------- */
+
+.mb-top,
+.mb-bar,
+.mb-scrim {
+  display: none;
+}
+
+.mb-offline {
+  position: fixed;
+  top: calc(var(--safe-t) + 8px);
+  left: 50%;
+  z-index: 190;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 10px 16px;
+  border: 2px solid var(--amber);
+  border-radius: 4px;
+  background: #2b2110;
+  color: var(--amber-text);
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+body.phone .mb-top {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--above);
+  padding: var(--safe-t) calc(10px + var(--safe-r)) 0 calc(10px + var(--safe-l));
+  border-bottom: 3px solid var(--rpg-edge);
+  background: var(--rpg-solid);
+}
+
+.mb-top button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 650;
+}
+
+.mb-floor {
+  min-width: 0;
+}
+
+.mb-floor .icon {
+  color: var(--muted);
+  transform: rotate(90deg);
+}
+
+.mb-floor-num {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--amber);
+  color: #241600;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.mb-floor-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mb-top .mb-stat {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.mb-top .mb-usage {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  color: var(--muted);
+}
+
+body.phone .mb-bar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  height: var(--below);
+  padding: 0 var(--safe-r) var(--safe-b) var(--safe-l);
+  border-top: 3px solid var(--rpg-edge);
+  background: var(--rpg-solid);
+}
+
+.mb-bar button {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.mb-bar [aria-current] {
+  color: #fff;
+}
+
+.mb-bar [aria-current]::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  width: 32px;
+  height: 3px;
+  background: var(--accent-hi);
+}
+
+.mb-bar .pulse {
+  color: var(--amber);
+}
+
+.mb-bar .badge {
+  position: absolute;
+  top: 5px;
+  left: calc(50% + 6px);
+}
+
+.mb-bar .mb-new {
+  align-self: center;
+  justify-self: center;
+  width: 54px;
+  height: 46px;
+  border-radius: 4px;
+  background: var(--accent-solid);
+  box-shadow: 0 3px 0 #6d2f1c;
+  color: #fff;
+}
+
+.mb-bar .mb-new:active {
+  box-shadow: none;
+  transform: translateY(3px);
+}
+
+/* ---------- the map and the HUD under the bars ---------- */
+
+body.phone #world,
+body.phone #overlay {
+  top: var(--above);
+  bottom: var(--below);
+}
+
+/* the overlay's tags are placed by the map's pixels, and end at its edges */
+body.phone #overlay {
+  overflow: hidden;
+}
+
+/* their place on the phone is a tab, a sheet or the menu */
+body.phone :is(.brand, .dock, .zoom, .floor-launch),
+body.phone:not(.show-info) .hud-side,
+body.phone:not(.show-floors) .floors,
+body.phone:not([data-tab='team']) .roster,
+body.phone .roster-compact-btn {
+  display: none;
+}
+
+body.phone .roster,
+body.phone .inbox {
+  top: var(--above);
+  right: 0;
+  bottom: var(--below);
+  left: 0;
+  z-index: 3;
+  width: auto;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #15162a;
+  box-shadow: none;
+  transform: none;
+}
+
+/* no agents yet: the tab still says so */
+body.phone[data-tab='team'] .roster.hidden {
+  display: flex !important;
+}
+
+body.phone .roster.hidden .roster-list::after {
+  content: 'Nenhum agente no escritório. Toque em + para chamar o primeiro.';
+  padding: 24px 12px;
+  color: var(--muted);
+  font-size: 15px;
+  text-align: center;
+}
+
+body.phone .roster-head,
+body.phone .inbox-head {
+  padding: 16px 16px 10px;
+  font-size: 19px;
+}
+
+body.phone .roster-list {
+  flex: 1;
+  gap: 10px;
+  padding: 2px 12px 20px;
+  overscroll-behavior: contain;
+}
+
+body.phone .roster-row {
+  gap: 12px;
+  padding: 12px;
+  border-radius: 6px;
+}
+
+body.phone .roster-row .portrait {
+  width: 44px !important;
+  height: 44px !important;
+}
+
+body.phone .roster-name {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  font-size: 16px;
+}
+
+body.phone .roster-activity {
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+body.phone .inbox {
+  padding: 0 8px 20px;
+  overscroll-behavior: contain;
+}
+
+body.phone .inbox-head {
+  padding-inline: 8px;
+}
+
+body.phone .inbox-row {
+  gap: 12px;
+  min-height: 68px;
+  padding: 10px 8px;
+  border-radius: 6px;
+}
+
+body.phone .inbox-name {
+  font-size: 16px;
+}
+
+body.phone .inbox-text {
+  display: -webkit-box;
+  font-size: 14px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+body.phone .inbox-time {
+  font-size: 13px;
+}
+
+body.phone .inbox-empty {
+  padding: 24px 12px;
+  font-size: 15px;
+  text-align: center;
+}
+
+body.phone .chip {
+  height: 21px;
+  font-size: 12px;
+}
+
+/* ---------- elevator and limits, in a sheet ---------- */
+
+body.phone .mb-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: block;
+  background: rgba(8, 8, 18, 0.6);
+  animation: fade 0.15s;
+}
+
+.mb-sheet-head {
+  position: absolute;
+  top: calc(var(--safe-t) + 24px);
+  right: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 52px;
+  padding: 0 6px 0 16px;
+  border: 3px solid var(--rpg-edge);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  background: var(--rpg-solid);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+body.phone.show-floors .floors,
+body.phone.show-info .hud-side {
+  position: fixed;
+  top: calc(var(--safe-t) + 76px);
+  right: 12px;
+  bottom: auto;
+  left: 12px;
+  z-index: 41;
+  width: auto;
+  max-height: calc(var(--vh) - var(--safe-t) - var(--safe-b) - 110px);
+  padding: 8px;
+  border: 3px solid var(--rpg-edge);
+  border-top: 0;
+  border-radius: 0 0 4px 4px;
+  background: #17183c;
+  box-shadow: none;
+  overflow-y: auto;
+}
+
+body.phone .floors-head,
+body.phone.show-info .info-strip {
+  display: none;
+}
+
+body.phone .floor-btn {
+  gap: 12px;
+  min-height: 50px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 16px;
+}
+
+body.phone .floor-num {
+  width: 30px;
+  height: 30px;
+  font-size: 14px;
+}
+
+body.phone .floor-name {
+  max-width: none;
+}
+
+body.phone.show-info .info {
+  display: block !important;
+  width: auto;
+  max-width: none;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+/* ---------- menu ---------- */
+
+.mb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mb-group h2 {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.mb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+}
+
+.mb-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 82px;
+  padding: 10px 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mb-item:active {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.mb-item-icon {
+  position: relative;
+  color: var(--accent-hi);
+}
+
+.mb-item-icon .badge {
+  position: absolute;
+  top: -10px;
+  left: 16px;
+}
+
+.mb-switch {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 4px 0;
+}
+
+.mb-switch b,
+.mb-switch small {
+  display: block;
+  font-size: 15px;
+}
+
+.mb-switch small {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.mb-switch input {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+/* ---------- windows ---------- */
+
+body.phone .backdrop {
+  padding: 0;
+  background: #15162a;
+}
+
+body.phone .modal {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  background: #15162a;
+  box-shadow: none;
+}
+
+body.phone .modal-head {
+  flex: none;
+  min-height: calc(56px + var(--safe-t));
+  padding: calc(6px + var(--safe-t)) 8px 6px 18px;
+  border-bottom: 2px solid var(--rpg-line);
+}
+
+body.phone .modal-title {
+  font-size: 19px;
+}
+
+body.phone .modal-body {
+  flex: 1;
+  gap: 18px;
+  padding: 16px calc(18px + var(--safe-r)) 24px calc(18px + var(--safe-l));
+  overscroll-behavior: contain;
+}
+
+/* the body is taller than what it holds: its fields keep their own height */
+body.phone .modal-body > .field {
+  flex: none;
+}
+
+body.phone .modal-foot {
+  flex: none;
+  flex-wrap: wrap;
+  padding: 10px 16px calc(10px + var(--safe-b));
+  border-top: 2px solid var(--rpg-line);
+}
+
+body.phone .modal-foot:empty {
+  display: none;
+}
+
+body.phone .modal-foot .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+/* a question is a sheet over what is open, near the thumb */
+body.phone .backdrop:is(.backdrop-confirm, .sheet) {
+  align-items: flex-end;
+  background: rgba(8, 8, 18, 0.66);
+}
+
+body.phone .backdrop:is(.backdrop-confirm, .sheet) .modal {
+  height: auto;
+  max-height: calc(var(--vh) - var(--safe-t) - 24px);
+  border: 3px solid var(--rpg-edge);
+  border-width: 3px 0 0;
+  background: #17183c;
+}
+
+body.phone .backdrop.sheet-tall .modal {
+  height: calc(var(--vh) - var(--safe-t) - 24px);
+}
+
+body.phone .backdrop:is(.backdrop-confirm, .sheet) .modal-head {
+  min-height: 0;
+  padding: 16px 8px 4px 18px;
+  border: 0;
+}
+
+body.phone .backdrop:is(.backdrop-confirm, .sheet) .modal-foot {
+  border: 0;
+}
+
+body.phone .confirm-text {
+  font-size: 15px;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- controls ---------- */
+
+body.phone .icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+body.phone .btn {
+  min-height: 46px;
+  font-size: 15px;
+}
+
+/* "Baixar" is a link dressed as a button */
+body.mobile a.btn {
+  justify-content: center;
+  color: var(--text);
+  text-decoration: none;
+}
+
+body.phone .btn-small {
+  min-height: 40px;
+  font-size: 14px;
+}
+
+/* under 16px iOS zooms the page when the field gets the focus */
+body.phone :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='color']), textarea, select) {
+  font-size: 16px;
+}
+
+body.phone .input {
+  min-height: 46px;
+}
+
+body.phone .field-label {
+  font-size: 14px;
+}
+
+body.phone .field-hint {
+  font-size: 13px;
+}
+
+body.phone .field-row {
+  flex-wrap: wrap;
+}
+
+body.phone .field-row > .field {
+  flex-basis: 140px;
+}
+
+body.phone .seg-btn {
+  height: 44px;
+  font-size: 14px;
+}
+
+/* up there: below, a notice would cover the buttons of the card it talks about */
+body.phone .toasts {
+  inset: calc(var(--safe-t) + 60px) 12px auto !important;
+  z-index: 180;
+  align-items: center;
+}
+
+body.phone .toast {
+  max-width: 100%;
+  font-size: 14px;
+}
+
+/* one at a time: three would cover the screen */
+body.phone .toast:not(:last-child) {
+  display: none;
+}

@@ -93,6 +93,7 @@ export class Hud {
   private inbox: HTMLDivElement
   /** Amber dot on the gear while the terminal bridge is installed but not listening. */
   private gearAlert: HTMLSpanElement
+  private phoneBtn: HTMLButtonElement
   private gearBtn: HTMLButtonElement
   private dockName: HTMLSpanElement
   private dockPortrait: HTMLSpanElement
@@ -153,6 +154,7 @@ export class Hud {
     this.gearAlert = h('span', { class: 'dock-alert hidden' })
     this.gearBtn = h('button', { class: 'dock-btn', title: 'Configurações', onclick: () => actions.settings(this.bridgeFailing() ? 'agents' : undefined) }, icon('gear'), this.gearAlert)
     this.boardBadge = h('span', { class: 'badge badge-review hidden' })
+    this.phoneBtn = h('button', { class: 'dock-phone', onclick: () => actions.settings('mobile') }, icon('phone', 16))
     this.boardBtn = h('button', { class: 'dock-btn', 'data-tour': 'board', title: 'Quadro de tickets (T)', onclick: () => actions.board() }, icon('kanban'), this.boardBadge)
     this.dockName = h('span', { class: 'dock-name' })
     this.dockPortrait = h('span', { class: 'dock-portrait' })
@@ -181,6 +183,7 @@ export class Hud {
       h('button', { title: 'Aproximar', onclick: () => actions.zoom(1) }, icon('zoomIn', 16)),
       h('button', { title: 'Afastar', onclick: () => actions.zoom(-1) }, icon('zoomOut', 16)),
       this.nightBtn,
+      this.phoneBtn,
     )
     this.floorsEl = h('div', { class: 'floors card', 'data-tour': 'floors' })
     // Toasts and the radio card stack above the elevator panel, which grows with every floor.
@@ -250,6 +253,10 @@ export class Hud {
     this.boardBtn.title = review ? `Quadro de tickets (T): ${review} esperando revisão` : 'Quadro de tickets (T)'
     const failing = this.bridgeFailing()
     this.gearAlert.classList.toggle('hidden', !failing)
+    const online = this.state.mobile.phones.filter((p) => p.online)
+    this.phoneBtn.classList.toggle('on', online.length > 0)
+    this.phoneBtn.title = online.length ? `Celular conectado: ${online.map((p) => p.name).join(', ')}` : 'Abrir o escritório no celular'
+    this.phoneBtn.setAttribute('aria-label', this.phoneBtn.title)
     this.gearBtn.title = failing ? 'Ponte do terminal com erro: abra Configurações' : 'Configurações'
     this.dockName.textContent = this.state.settings.playerName
     this.dockPortrait.replaceChildren(portrait(this.state.settings.playerLook, 26))
@@ -489,6 +496,14 @@ export class Hud {
   /** Bastidores from the keyboard (B). */
   openBackstage(): void {
     this.actions.backstage()
+  }
+
+  openResume(): void {
+    this.actions.resume()
+  }
+
+  openAbout(): void {
+    this.actions.about()
   }
 
   /** Shows the night button's state: the icon is what a click does next. */

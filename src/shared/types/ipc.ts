@@ -36,6 +36,7 @@ import type {
   WhisperModelsInfo,
 } from './meetings'
 import type { PairingOffer, PeerPatch, RemoteLog, RemoteOffice, RemotePatch, RemotePresence, RemoteState, TailnetDevice } from './remote'
+import type { MobileOffer, MobileState } from './mobile'
 import type { FarArgs, FarMethod, FarReply } from '../remote-calls'
 import type { DelegateTarget, Ticket, TicketDraft, TicketPatch, TicketStatus } from './tickets'
 import type { AutomationDraft, Bot, BotDraft, BotEventTrigger, BotSpend, BotTriggerDraft, Channel, ChannelDraft, ThreadHit, ThreadItem, ThreadPage } from './bots'
@@ -126,6 +127,8 @@ export interface OfficeState {
   caffeineAwake: boolean
   /** Escritórios pareados: the paired computers and how each connection is going. */
   remote: RemoteState
+  /** Celular: on or off, the address and the phones. Never the code. */
+  mobile: MobileState
   /** What each paired computer shows, by Peer.id; every id already carries the computer. */
   offices: Record<string, RemoteOffice>
   /** Where the player of each paired computer is, by Peer.id. */
@@ -252,6 +255,8 @@ export type OfficeEvent =
   | { type: 'remote:presence'; peerId: string; presence: RemotePresence | null }
   /** Escritórios pareados: a paired computer did something here; the line for the player. */
   | { type: 'remote:did'; peerId: string; text: string }
+  /** Celular: turned on or off, published, or a phone came, left or was forgotten. */
+  | { type: 'mobile'; mobile: MobileState }
 
 /** window.onerror / unhandledrejection, as the page reports them to the log. */
 export interface RendererError {
@@ -262,6 +267,15 @@ export interface RendererError {
 }
 
 export interface OfficeAPI {
+  // ---------- Celular ----------
+  mobileState(): Promise<MobileState>
+  /** "Ativar mobile": publishes the office for the player's phones, or takes it down. */
+  mobileEnable(on: boolean): Promise<MobileState>
+  /** A new QR code; the one before stops working. */
+  mobileOffer(): Promise<MobileOffer>
+  mobileCancelOffer(): Promise<void>
+  /** The phone leaves now and needs a new code to come back. */
+  mobileForget(id: string): Promise<void>
   // ---------- Escritórios pareados ----------
   /** Reads Tailscale again and returns the pairings. */
   remoteState(): Promise<RemoteState>

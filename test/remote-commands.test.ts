@@ -565,6 +565,44 @@ describe('de um escritório para o outro', () => {
     expect(news()).toHaveLength(2)
   })
 
+  it('a janela e o celular com agentes abertos lá: fechar um não cala o outro', async () => {
+    const { mac, pc, there, far, pcId } = await twoOffices({ level: 'talk', floors: ['loja', 'cofre'] })
+    await until(() => mac.d.officesNow()[pcId].floors.length === 2)
+    const news = (agentId: string) => mac.events.flatMap((e) => (e.type === 'remote:log' && e.log.agentId === far(agentId) ? [e.log] : []))
+    const say = (id: string, agentId: string) => {
+      const entry = line(id)
+      there.now.logs.set(agentId, [...(there.now.logs.get(agentId) ?? []), entry])
+      pc.d.onEvent({ type: 'agent:log', agentId, entry })
+    }
+    say('1', 'a2')
+    say('2', 'a3')
+    mac.d.follow(far('a2'))
+    await until(() => news('a2').length === 1)
+    mac.d.follow(far('a3'), 'aba do celular')
+    await until(() => news('a3').length === 1)
+    // O celular fecha o dele (ou some): a janela volta a receber, desde o começo.
+    mac.d.follow(null, 'aba do celular')
+    await until(() => news('a2').length === 2)
+    say('3', 'a2')
+    await until(() => news('a2').length === 3)
+    expect(news('a2')[2]).toEqual({ agentId: far('a2'), entries: [line('3')] })
+  })
+
+  it('a pasta de um andar mudou pelo celular: ele some do outro computador até alguém liberar de novo', async () => {
+    const { mac, pc, pcId, macId } = await twoOffices()
+    const [loja, cofre] = [project('loja'), project('cofre')]
+    expect(mac.d.officesNow()[pcId].floors.map((f) => f.name)).toEqual([loja.name])
+    // Nada do que é mostrado mudou de pasta.
+    expect(pc.d.moved([loja, cofre], [{ ...loja, name: 'Outro nome' }, { ...cofre, cwd: '/' }])).toEqual([])
+    expect(pc.d.state().peers[0].floors).toEqual(['loja'])
+    // Trocar a pasta, ou apagar o andar e criar outro com o mesmo id.
+    expect(pc.d.moved([cofre], [{ ...loja, cwd: '/' }])).toEqual([loja.name])
+    expect(pc.d.state().peers[0].floors).toEqual([])
+    await until(() => !mac.d.officesNow()[pcId].floors.length)
+    pc.d.update(macId, { floors: ['loja'] })
+    await until(() => mac.d.officesNow()[pcId].floors.length === 1)
+  })
+
   it('cada um aparece no escritório do outro, só nos andares que o outro vê', async () => {
     const { mac, pc, pcId, macId, far } = await twoOffices()
     const seen = (events: OfficeEvent[]) => events.flatMap((e) => (e.type === 'remote:presence' ? [e.presence] : []))

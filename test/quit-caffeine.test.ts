@@ -3,8 +3,8 @@ import type { AgentSummary, BgProcess } from '../src/shared/types'
 
 const h = vi.hoisted(() => ({
   quit: vi.fn(),
-  answers: [] as { response: number; checkboxChecked: boolean }[],
-  shown: [] as { message?: string; checkboxLabel?: string; checkboxChecked?: boolean }[],
+  answers: [] as ({ response: number; checkboxChecked: boolean } | 'espera')[],
+  shown: [] as { signal?: AbortSignal; message?: string; checkboxLabel?: string; checkboxChecked?: boolean }[],
   blockers: new Set<number>(),
   next: 1,
 }))
@@ -17,7 +17,10 @@ vi.mock('electron', () => ({
       // what Electron itself does with these options
       if (opts.checkboxChecked && !opts.checkboxLabel) throw new Error('checkboxChecked requires that checkboxLabel also be passed')
       h.shown.push(opts)
-      return h.answers.shift() ?? { response: 1, checkboxChecked: false }
+      const a = h.answers.shift() ?? { response: 1, checkboxChecked: false }
+      if (a !== 'espera') return a
+      // open until somebody takes it away, as Electron does with a signal
+      return new Promise((r) => (opts as { signal?: AbortSignal }).signal?.addEventListener('abort', () => r({ response: 2, checkboxChecked: false })))
     },
   },
   powerSaveBlocker: {
@@ -63,6 +66,28 @@ describe('sair do Agent Office', () => {
     expect(flow().q.intercept()).toBe(false)
     const { q } = flow([agent('Ada')])
     expect(q.intercept()).toBe(true)
+  })
+
+  it('a pergunta esquecida num celular não trava o ⌘Q', async () => {
+    const { q } = flow([agent('Ada')])
+    h.answers.push('espera', { response: 1, checkboxChecked: false })
+    const phone = q.ask(true)
+    await vi.waitFor(() => expect(h.shown).toHaveLength(1))
+    expect(h.shown[0].signal).toBeInstanceOf(AbortSignal)
+    expect(q.intercept()).toBe(true)
+    expect(await phone).toBe('cancelled')
+    await vi.waitFor(() => expect(h.quit).toHaveBeenCalledOnce())
+    expect(h.shown[1].signal).toBeUndefined()
+  })
+
+  it('com a pergunta aberta no computador, o celular fica sabendo e não abre outra', async () => {
+    const { q } = flow([agent('Ada')])
+    h.answers.push('espera')
+    void q.ask()
+    await vi.waitFor(() => expect(h.shown).toHaveLength(1))
+    await expect(q.ask(true)).rejects.toThrow(/já está aberta no computador/)
+    expect(await q.ask()).toBe('cancelled')
+    expect(h.shown).toHaveLength(1)
   })
 
   it('sem agentes: confirma e para os processos em segundo plano marcados', async () => {

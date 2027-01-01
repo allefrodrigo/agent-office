@@ -1,10 +1,12 @@
-import { app, dialog, ipcMain, powerMonitor, shell, type BrowserWindow } from 'electron'
+import { app, ipcMain, powerMonitor, shell, type BrowserWindow } from 'electron'
 import { mkdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { BackupEntry, OfficeEvent } from '@shared/types'
 import { backupsDir, dailyBackup, dayKey, importSet, keptBy, listBackups, parseExport, readBackup, replaceData, snapshot, writeExport, type DataFile, type DataSet } from './backups'
 import { onDataNotice } from './fs-safe'
 import { log } from './log'
+import { phonePage } from './mobile/tap'
+import { messageBox, openPaths, savePath } from './native'
 
 const HOUR = 3_600_000
 
@@ -67,6 +69,18 @@ export interface DataDeps {
   stopAll: () => void
   /** Store and board stop writing, so the files put in place are not written over. */
   lock: () => void
+  /** A phone is about to put these floors in place of the ones of now. */
+  moved?: (projects: { id: string; name: string; cwd: string }[]) => void
+}
+
+/** The floors of the settings in a set of files; [] when it brings none. */
+function projectsIn(files: DataSet): { id: string; name: string; cwd: string }[] {
+  try {
+    const all = (JSON.parse(String(files['office.json'])) as { settings?: { projects?: unknown } }).settings?.projects
+    return (Array.isArray(all) ? all : []).filter((p): p is { id: string; name: string; cwd: string } => typeof p?.id === 'string' && typeof p?.cwd === 'string')
+  } catch {
+    return []
+  }
 }
 
 /** Backups, restore, export and import (Configurações → Dados), plus the daily copy. */
@@ -99,9 +113,7 @@ export function setupData(d: DataDeps): void {
   }
 
   const ask = async (message: string, detail: string, confirm: string): Promise<boolean> => {
-    const w = d.win()
-    const opts = { type: 'warning' as const, buttons: [confirm, 'Cancelar'], defaultId: 1, cancelId: 1, message, detail }
-    const { response } = w ? await dialog.showMessageBox(w, opts) : await dialog.showMessageBox(opts)
+    const { response } = await messageBox(d.win(), { type: 'warning', buttons: [confirm, 'Cancelar'], defaultId: 1, cancelId: 1, message, detail })
     return response === 0
   }
 
@@ -112,7 +124,7 @@ export function setupData(d: DataDeps): void {
     mkdirSync(dir, { recursive: true })
     await shell.openPath(dir)
   })
-  ipcMain.handle('office:restoreBackup', async (_e, id: unknown) => {
+  ipcMain.handle('office:restoreBackup', async (e, id: unknown) => {
     const files = readBackup(d.dataDir, id)
     const entry = listBackups(d.dataDir).find((b) => b.id === id)
     // A daily backup has a day, not a time (its date comes from the folder name).
@@ -127,31 +139,27 @@ export function setupData(d: DataDeps): void {
       'Restaurar e reiniciar',
     )
     if (!yes) return false
+    if (phonePage(e) !== null) d.moved?.(projectsIn(files))
     replaceAndRestart(files)
     return true
   })
   ipcMain.handle('office:exportData', async () => {
     d.flush()
-    const w = d.win()
-    const opts = {
+    const file = await savePath(d.win(), {
       title: 'Exportar dados do Agent Office',
       defaultPath: join(app.getPath('documents'), `agent-office-dados-${dayKey()}.json`),
       filters: [{ name: 'Dados do Agent Office', extensions: ['json'] }],
-    }
-    const r = w ? await dialog.showSaveDialog(w, opts) : await dialog.showSaveDialog(opts)
-    if (r.canceled || !r.filePath) return null
-    writeExport(d.dataDir, r.filePath)
-    return r.filePath
+    })
+    if (!file) return null
+    writeExport(d.dataDir, file)
+    return file
   })
-  ipcMain.handle('office:importData', async () => {
-    const w = d.win()
-    const opts = {
+  ipcMain.handle('office:importData', async (e) => {
+    const [file] = await openPaths(d.win(), {
       title: 'Importar dados do Agent Office',
-      properties: ['openFile' as const],
+      properties: ['openFile'],
       filters: [{ name: 'Dados do Agent Office', extensions: ['json'] }],
-    }
-    const r = w ? await dialog.showOpenDialog(w, opts) : await dialog.showOpenDialog(opts)
-    const file = r.canceled ? undefined : r.filePaths[0]
+    })
     if (!file) return false
     if (statSync(file).size > MAX_IMPORT_BYTES) throw new Error('Esse arquivo é grande demais para ser uma exportação do Agent Office.')
     const exp = parseExport(readFileSync(file, 'utf8'))
@@ -165,6 +173,7 @@ export function setupData(d: DataDeps): void {
       'Importar e reiniciar',
     )
     if (!yes) return false
+    if (phonePage(e) !== null) d.moved?.(projectsIn(set))
     replaceAndRestart(set)
     return true
   })

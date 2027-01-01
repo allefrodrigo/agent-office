@@ -1,6 +1,6 @@
 import { fromPeerId, type FloorPeer, type FloorView } from '@shared/remote'
 import { PairedOffices } from '@shared/remote-view'
-import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteLog, RemotePresence, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
+import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, MobileState, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteLog, RemotePresence, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
 
 type Listener = () => void
 
@@ -38,6 +38,8 @@ export class State {
   caffeineAwake: boolean
   /** Leaving once the agents finish (the "saindo" banner); null = staying. */
   quitWait: QuitWait | null = null
+  /** Celular: on or off, the address and the phones. */
+  mobile: MobileState
   /** What the paired computers show here, apart from everything above. */
   readonly paired: PairedOffices
   /** Where the player of each paired computer is, by Peer.id. */
@@ -67,6 +69,7 @@ export class State {
     this.macJobs = initial.macJobs ?? []
     this.caffeineAwake = initial.caffeineAwake ?? false
     this.paired = new PairedOffices(initial.remote, initial.offices)
+    this.mobile = initial.mobile
     this.visitors = new Map(Object.entries(initial.visitors ?? {}))
   }
 
@@ -204,6 +207,9 @@ export class State {
         break
       case 'macJobs':
         this.macJobs = e.jobs
+        break
+      case 'mobile':
+        this.mobile = e.mobile
         break
       case 'remote':
         this.paired.remote = e.remote

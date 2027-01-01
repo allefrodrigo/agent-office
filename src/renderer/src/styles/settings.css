@@ -103,6 +103,15 @@
   background: var(--amber);
 }
 
+/* the phone puts a way back to the subjects over the open one (mobile/windows.css) */
+.set-side {
+  display: contents;
+}
+
+.set-back {
+  display: none;
+}
+
 .set-panels {
   flex: 1;
   min-width: 0;

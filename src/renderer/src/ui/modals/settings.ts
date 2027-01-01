@@ -5,6 +5,7 @@ import { DEFAULT_VIDEO, QUALITY_LABELS, QUALITY_PRESETS, qualityOf, type FpsLimi
 import { accountPool } from '@shared/accounts'
 import { accountsPanel } from '../accounts'
 import { computersPanel } from '../computers'
+import { mobilePanel } from '../mobile'
 import { dataSection } from '../data'
 import { h, icon } from '../dom'
 import { currentUpdate, listen, updateSettingsBox } from '../updates'
@@ -110,12 +111,14 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
 
   let accounts: ReturnType<typeof accountsPanel> | null = null
   let computers: ReturnType<typeof computersPanel> | null = null
+  let mobile: ReturnType<typeof mobilePanel> | null = null
   const close = () => {
     switchTab = null
     offState()
     offUpdate()
     accounts?.dispose()
     computers?.dispose()
+    mobile?.dispose()
     el.remove()
   }
   const save = h('button', { class: 'btn btn-primary' }, icon('check', 16), 'Salvar')
@@ -248,10 +251,18 @@ export function openSettings(root: HTMLElement, state: State, toast: (t: string,
       { id: 'chat', label: 'Chat', icon: 'message', build: () => [chat.el] },
       { id: 'crm', label: 'CRM', icon: 'users', build: () => [crm.el] },
       {
+        id: 'mobile',
+        label: 'Celular',
+        icon: 'phone',
+        group: true,
+        alert: () => (state.mobile.on && !state.mobile.url && !state.mobile.starting ? 'o endereço do celular está fora do ar' : undefined),
+        build: () => [(mobile = mobilePanel(root, state, toast)).el],
+        leave: () => mobile?.leave(),
+      },
+      {
         id: 'computers',
         label: 'Computadores',
         icon: 'laptop',
-        group: true,
         build: () => [(computers = computersPanel(root, state, toast)).el],
         leave: () => computers?.leave(),
       },

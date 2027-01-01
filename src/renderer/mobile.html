@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The CSP of this page goes in the header (src/main/mobile/page.ts): it names the address the phone uses. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#12132e" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Agent Office" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/mobile/icon-192.png" />
+    <link rel="apple-touch-icon" href="/mobile/icon-180.png" />
+    <title>Agent Office</title>
+  </head>
+  <body class="view-2d mobile">
+    <div id="app">
+      <div id="world"></div>
+      <div id="overlay"></div>
+      <div id="ui"></div>
+    </div>
+    <div id="mobile-wait" role="status">
+      <img src="/mobile/icon-192.png" alt="" width="72" height="72" />
+      <p>Abrindo o escritório…</p>
+    </div>
+    <script type="module" src="./src/mobile/boot.ts"></script>
+  </body>
+</html>

@@ -189,6 +189,12 @@ export function registerMeetingWavHook(file: string | undefined): void {
   })
 }
 
+/** Dev only: AGENT_OFFICE_MOBILE_DIRECT=47700 opens the phone's page at http://127.0.0.1:47700, without Tailscale. */
+export function mobileDirect(): { port: number } | undefined {
+  const port = Number(process.env.AGENT_OFFICE_MOBILE_DIRECT)
+  return app.isPackaged || !port ? undefined : { port }
+}
+
 /**
  * Dev helper for the paired offices: two instances on one computer, without Tailscale.
  * AGENT_OFFICE_REMOTE_PORT is where this one answers (127.0.0.1); AGENT_OFFICE_REMOTE_PEERS

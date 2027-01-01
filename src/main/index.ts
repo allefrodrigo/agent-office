@@ -30,7 +30,7 @@ import { pruneWorktrees } from './git'
 import { Caffeine } from './caffeine'
 import { QuitFlow, runQuitHooks } from './quit'
 import { Updater } from './updater'
-import { captureShots, forceCrash, registerMeetingWavHook, remoteDirect, runBench, seedAgents } from './dev-hooks'
+import { captureShots, forceCrash, mobileDirect, registerMeetingWavHook, remoteDirect, runBench, seedAgents } from './dev-hooks'
 import { installMediaPermissions } from './meetings/capture'
 import { meetingLive, onMeetingLiveChange } from './meetings/tray'
 import type { IpcContext } from './ipc/context'
@@ -71,6 +71,13 @@ import { registerRemoteIpc } from './ipc/remote'
 import { RemoteDesk } from './remote'
 import { RemoteCommands } from './remote/commands'
 import { RemoteStore } from './remote/store'
+import { MOBILE_DEV_PORT, MOBILE_PORT } from '@shared/mobile'
+import { registerMobileIpc } from './ipc/mobile'
+import { MobileDesk } from './mobile'
+import { builtFiles, devFiles } from './mobile/files'
+import type { Notice } from './mobile/push'
+import { MobileStore } from './mobile/store'
+import { tapChannels } from './mobile/tap'
 import { Tailscale } from './remote/tailscale'
 import { registerCrmWhatsappIpc, type CrmWhatsapp } from './ipc/crm-whatsapp'
 import { wireCrmChat, type CrmChatWiring } from './ipc/crm-chat'
@@ -89,6 +96,12 @@ const front = (): BrowserWindow | null => pet?.window ?? win
 let quitFlow: QuitFlow | null = null
 /** The page crashed and is about to load again; set once the paired offices exist. */
 let onPageCrash: () => void = () => {}
+/** Celular: the same notices, on the phones that asked for them; set once the app is ready. */
+let phones: ((n: Notice) => void) | null = null
+/** Nobody is at the office window: what happens goes to the phones too. */
+const tellPhones = (n: Notice): void => {
+  if (!win?.isFocused()) phones?.(n)
+}
 
 function createWindow(hidden = false): BrowserWindow {
   // Screenshot and bench runs (dev only) render in a hidden window so they never steal focus.
@@ -218,6 +231,7 @@ function notifyBot(store: Store, title: string, body: string, threadId: string):
     heldBotNotices.set(threadId, { title, body })
     return
   }
+  tellPhones({ title, body, tag: `bot:${threadId}`, threadId })
   if (!canNotify(store)) return
   const n = new Notification({ title, body, silent: false })
   n.on('click', () => openBotThread(threadId))
@@ -240,6 +254,7 @@ function canNotify(store: Store): boolean {
 }
 
 function notify(store: Store, title: string, body: string, target?: NoticeTarget): void {
+  tellPhones({ title, body, tag: target?.itemId ?? title, ...target })
   if (!canNotify(store)) return
   const n = new Notification({ title, body, silent: false })
   n.on('click', () => (target ? openFromNotice(target) : pet?.on ? pet.focus() : (win?.show(), win?.focus())))
@@ -253,8 +268,9 @@ function notify(store: Store, title: string, body: string, target?: NoticeTarget
  * the click opens the card (toast actions there need a registered COM activator).
  */
 function notifyPermission(store: Store, manager: AgentManager, req: PermissionRequest, agentName: string, cwd: string | undefined): void {
-  if (!canNotify(store)) return
   const notice = permissionNotice(req, agentName, process.platform, { cwd, realpath: realPathOf })
+  tellPhones({ title: notice.title, body: notice.body, tag: req.id, agentId: req.agentId, itemId: req.id })
+  if (!canNotify(store)) return
   const n = new Notification({
     title: notice.title,
     body: notice.body,
@@ -311,6 +327,8 @@ log.info(`Agent Office ${app.getVersion()} iniciando (${process.platform} ${proc
 app.whenReady().then(async () => {
   // Before any page loads: microphone only for our own page, everything else denied (sala de reunião).
   installMediaPermissions(session.defaultSession, appPageUrl())
+  // Celular: remembers every handler registered from here on.
+  const officeCalls = tapChannels(ipcMain)
   await loadShellPath()
   const store = new Store()
   const manager = new AgentManager(store)
@@ -352,10 +370,13 @@ app.whenReady().then(async () => {
   const botEvents: { triggers?: BotTriggers; channels?: ChannelService } = {}
   // Escritórios pareados: set further down; until then nobody is looking.
   let remote: RemoteDesk | null = null
+  // Celular: set further down too.
+  let mobile: MobileDesk | null = null
   const broadcast = (e: OfficeEvent) => {
     if (botEvents.triggers && (e.type.startsWith('ticket:') || e.type.startsWith('meeting:'))) botEvents.triggers.handle(e)
     if (e.type === 'bots') botEvents.channels?.botsChanged()
     remote?.onEvent(e)
+    mobile?.onEvent(e)
     // A crashed page reloads by itself and gets the state again; sending now only makes noise (AO-27).
     if (win && !win.isDestroyed() && !win.webContents.isCrashed()) win.webContents.send('office:event', e)
     const strip = pet?.window
@@ -637,6 +658,28 @@ app.whenReady().then(async () => {
   onPageCrash = () => remoteDesk.pageCrashed()
   powerMonitor.on('resume', () => remoteDesk.wake())
 
+  // Celular ("Ativar mobile"): the player's phone opens this same page, and its clicks run the same
+  // handlers as the window's. Off, nothing of it runs.
+  const mobileDesk = new MobileDesk({
+    store: new MobileStore(app.getPath('userData')),
+    tailscale: new Tailscale(),
+    port: app.isPackaged ? MOBILE_PORT : MOBILE_DEV_PORT,
+    files: process.env.ELECTRON_RENDERER_URL ? devFiles(process.env.ELECTRON_RENDERER_URL) : builtFiles(join(here, '../renderer')),
+    channels: officeCalls,
+    floors: () => store.settings.projects.map((p) => ({ name: p.name, cwd: p.cwd })),
+    broadcast,
+    // Only here, never on the phones: whoever is at the computer is the one who can undo it.
+    paired: (name) => {
+      if (canNotify(store)) new Notification({ title: `${name} entrou no escritório`, body: 'Não foi você? Tire em Configurações → Celular.', silent: false }).show()
+    },
+    left: (page) => remoteDesk.follow(null, page),
+    direct: mobileDirect(),
+    dev: !app.isPackaged,
+  })
+  mobile = mobileDesk
+  phones = (n) => mobileDesk.notify(n)
+  powerMonitor.on('resume', () => void mobileDesk.wake())
+
   // Durable saves on kill, crash and sleep (AO-26); backups, restore, export and import (AO-25).
   const flushAll = () => {
     store.flush()
@@ -654,6 +697,7 @@ app.whenReady().then(async () => {
     broadcast,
     flush: flushAll,
     stopAll: () => stopAll(),
+    moved: (projects) => void remoteDesk.moved(store.settings.projects, projects),
     lock: () => {
       routines.stop()
       store.lock()
@@ -702,9 +746,11 @@ app.whenReady().then(async () => {
     rereadSquads: () => (squads = readSquads()),
     onBattery: () => onBattery,
     remote: remoteDesk,
+    mobile: mobileDesk,
   }
   registerAppIpc(ipc)
   registerRemoteIpc(remoteDesk)
+  registerMobileIpc(mobileDesk)
   registerAccountsIpc(ipc)
   registerAgentsIpc(ipc)
   registerWorktreesIpc(ipc)
@@ -840,6 +886,7 @@ app.whenReady().then(async () => {
   bots.start()
   macJobs.start()
   remoteDesk.start()
+  mobileDesk.start()
   branches.start()
   if (stress) startStress(manager)
   if (process.env.AGENT_OFFICE_SEED) seedAgents(manager, process.env.AGENT_OFFICE_SEED)
@@ -871,6 +918,7 @@ app.whenReady().then(async () => {
     crmWhatsapp?.stop()
     macJobs.stop()
     remoteDesk.stop()
+    mobileDesk.stop()
     branches.stop()
     void stopAllWhisper()
     store.flush()

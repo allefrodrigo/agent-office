@@ -1,0 +1,737 @@
+/*
+ * The office's windows on the phone: each takes the whole screen, one column. A list with its detail
+ * beside it shows one at a time (`at-main`, ui/phone.ts).
+ */
+
+body.phone .phone-back,
+body.phone .phone-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+}
+
+body.phone .phone-back {
+  margin-left: -10px;
+}
+
+body.phone .phone-back .icon {
+  transform: rotate(180deg);
+}
+
+body.phone .phone-close {
+  margin-left: auto;
+}
+
+/* ---------- Configurações ---------- */
+
+body.phone .backdrop-settings .modal {
+  width: 100%;
+  height: 100%;
+}
+
+body.phone .backdrop-settings .modal-body {
+  padding: 0;
+  border: 0;
+}
+
+body.phone .set-nav {
+  flex: 1;
+  width: auto;
+  padding: 8px 12px 20px;
+  border: 0;
+  background: none;
+}
+
+body.phone .set-tab {
+  gap: 14px;
+  height: 50px;
+  padding: 0 12px;
+  color: var(--text);
+  font-size: 16px;
+}
+
+body.phone .set-tab.on {
+  background: none;
+}
+
+body.phone .set-side {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+body.phone .set-frame.at-main .set-nav,
+body.phone .set-frame:not(.at-main) .set-side,
+/* nothing to save while only the subjects show */
+body.phone .backdrop-settings:has(.set-frame:not(.at-main)) .modal-foot .btn-primary {
+  display: none;
+}
+
+body.phone .set-back {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 18px;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  font-weight: 650;
+}
+
+body.phone .set-panel {
+  padding: 18px 18px 28px;
+}
+
+body.phone .app-version {
+  flex-basis: 100%;
+}
+
+/* ---------- Quadro ---------- */
+
+body.phone .board {
+  inset: 0;
+  padding: var(--safe-t) 0 0;
+  border: 0;
+  border-radius: 0;
+  background: #15162a;
+}
+
+body.phone .board-head {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 8px 10px 16px;
+}
+
+body.phone .board-head > .grow {
+  display: none;
+}
+
+/* the three buttons beside it, and nothing else, on the first row */
+body.phone .board-title {
+  flex: 1 1 calc(100% - 160px);
+  margin: 0;
+  font-size: 18px;
+}
+
+/* title, new, closed, close; the floor and the search; the filters */
+body.phone .board-head > .btn {
+  justify-content: center;
+  order: -1;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+body.phone .board-title,
+body.phone .board-head > .icon-btn {
+  order: -1;
+}
+
+body.phone .board-head > :is(.board-filter, .board-search) {
+  flex: 1 1 28%;
+  width: auto;
+  min-width: 0;
+  height: 42px;
+  min-height: 0;
+  font-size: 16px;
+}
+
+body.phone .board-head > .board-search,
+body.phone .board-head > .board-floor {
+  flex-basis: 42%;
+}
+
+body.phone .board-cols {
+  grid-template-columns: repeat(5, min(84vw, 340px));
+  padding: 12px 16px calc(12px + var(--safe-b));
+  scroll-padding-inline: 16px;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+}
+
+body.phone .tcol {
+  scroll-snap-align: start;
+}
+
+body.phone .tcol-head {
+  font-size: 15px;
+}
+
+body.phone .tcol-empty,
+body.phone .tcol-more {
+  font-size: 14px;
+}
+
+body.phone .tcard {
+  padding: 12px;
+}
+
+body.phone .tcard-title {
+  font-size: 15px;
+}
+
+body.phone :is(.tkey, .ttype, .tfloor, .ttag, .tmeta, .tcard-live) {
+  font-size: 12px;
+}
+
+body.phone .tdetail {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: auto;
+  border: 0;
+  background: #15162a;
+}
+
+body.phone .tdetail-scroll {
+  padding-bottom: calc(24px + var(--safe-b));
+}
+
+body.phone .tdetail-grid {
+  grid-template-columns: 1fr 1fr;
+}
+
+/* no pointer hovers here: what the mouse reveals is always there */
+body.phone .tcrit-del {
+  opacity: 1;
+}
+
+body.phone .tcrit {
+  padding-block: 9px;
+}
+
+/* ---------- Chat ---------- */
+
+body.phone .chat-screen,
+body.phone .chat-screen.with-profile {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+body.phone .chat-screen.at-main .ch-side,
+body.phone .chat-screen:not(.at-main) .ch-main {
+  display: none;
+}
+
+body.phone .ch-side {
+  border: 0;
+}
+
+body.phone .ch-side-head {
+  padding: calc(8px + var(--safe-t)) 8px 8px 18px;
+}
+
+body.phone .ch-side-foot {
+  padding-bottom: calc(10px + var(--safe-b));
+}
+
+body.phone :is(.ch-item, .ch-foot-btn) {
+  min-height: 52px;
+}
+
+body.phone .ch-head {
+  gap: 8px;
+  min-height: calc(60px + var(--safe-t));
+  padding: calc(8px + var(--safe-t)) 8px 8px 14px;
+}
+
+body.phone .ch-head-actions {
+  gap: 0;
+}
+
+/* the model is in the bot's profile too */
+body.phone .ch-head .ch-model,
+body.phone .ch-head .ch-faces {
+  display: none;
+}
+
+body.phone .ch-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+body.phone :is(.ch-profile, .ch-inspector) {
+  left: 0;
+  width: auto;
+  padding: var(--safe-t) 0 var(--safe-b);
+  border: 0;
+  box-shadow: none;
+}
+
+/* ---------- Sala de reunião ---------- */
+
+body.phone .mr-box,
+body.phone .mr-box.with-panel {
+  inset: 0;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border: 0;
+  border-radius: 0;
+}
+
+body.phone .mr-box.at-main .mr-side,
+body.phone .mr-box:not(.at-main) .mr-main {
+  display: none;
+}
+
+body.phone .mr-side {
+  padding-bottom: var(--safe-b);
+  border: 0;
+}
+
+body.phone .mr-side-head {
+  padding: calc(8px + var(--safe-t)) 8px 8px 18px;
+}
+
+body.phone .mr-room-title {
+  font-size: 18px;
+}
+
+body.phone .mr-item {
+  min-height: 56px;
+}
+
+body.phone .mr-head {
+  align-items: center;
+  gap: 8px;
+  padding: calc(8px + var(--safe-t)) 8px 8px 14px;
+}
+
+body.phone .mr-head-actions {
+  gap: 0;
+}
+
+body.phone .mr-body {
+  padding: 16px 16px calc(20px + var(--safe-b));
+}
+
+body.phone .mr-box.with-panel .mr-panel {
+  z-index: 2;
+  width: auto;
+  inset: 0;
+  padding: var(--safe-t) 0 var(--safe-b);
+  border: 0;
+}
+
+/* ---------- CRM ---------- */
+
+body.phone .crm-top {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  height: auto;
+  padding: calc(6px + var(--safe-t)) 8px 0 16px;
+}
+
+/* title, actions, close; the search; the tabs */
+body.phone .crm-title {
+  flex: 1;
+  font-size: 17px;
+}
+
+body.phone .crm-top > * {
+  order: 1;
+}
+
+body.phone .crm-toasts {
+  display: none;
+}
+
+body.phone .crm-top > .crm-search {
+  order: 2;
+  flex: 1 1 100%;
+  width: auto;
+  max-width: none;
+  margin-right: 8px;
+}
+
+body.phone .crm-top > .crm-tabs {
+  order: 3;
+  flex: 1 1 100%;
+  height: 46px;
+  margin-inline: -8px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body.phone .crm-tab {
+  flex: none;
+}
+
+/* the icon and the dot say enough; the word is in the button's title */
+body.phone .crm-top > .btn,
+body.phone .crm-top .crm-chip {
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  font-size: 0;
+}
+
+body.phone .crm-top > .btn span {
+  display: none;
+}
+
+body.phone .crm-icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+body.phone .crm-chip-pop {
+  position: fixed;
+  top: calc(56px + var(--safe-t));
+  right: 12px;
+  left: 12px;
+  width: auto;
+}
+
+body.phone .crm-drawer {
+  width: 100%;
+  padding: var(--safe-t) 0 var(--safe-b);
+  border: 0;
+}
+
+body.phone .crm-table-tools {
+  flex-wrap: wrap;
+  padding-inline: 12px;
+}
+
+body.phone .crm-conv {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+body.phone .crm-conv.at-main .crm-conv-list,
+body.phone .crm-conv:not(.at-main) .crm-conv-main {
+  display: none;
+}
+
+body.phone .crm-conv-list {
+  border: 0;
+}
+
+body.phone .crm-conv-row {
+  min-height: 60px;
+}
+
+body.phone .crm-conv-bot {
+  display: none;
+}
+
+body.phone .crm-conv-head {
+  gap: 6px;
+  padding: 6px 10px 6px 14px;
+}
+
+/* ---------- Rotinas ---------- */
+
+body.phone .rt-item {
+  flex-wrap: wrap;
+  gap: 0;
+  padding: 4px;
+}
+
+body.phone .rt-item-main {
+  flex-basis: 100%;
+  align-items: flex-start;
+}
+
+body.phone .rt-item-name {
+  flex-wrap: wrap;
+  font-size: 15px;
+}
+
+body.phone .rt-item-when,
+body.phone .rt-item-next {
+  font-size: 13px;
+}
+
+body.phone .rt-led {
+  margin-top: 6px;
+}
+
+body.phone .rt-item-actions {
+  flex: 1;
+  justify-content: flex-end;
+  padding: 0 4px 4px;
+}
+
+body.phone .rt-examples {
+  grid-template-columns: 1fr;
+}
+
+/* ---------- Retomar ---------- */
+
+body.phone .resume-list {
+  flex: 1;
+  max-height: none;
+}
+
+body.phone .resume-bar {
+  flex-wrap: wrap;
+}
+
+body.phone .resume-bar .resume-search {
+  flex: 1 1 100%;
+}
+
+body.phone .resume-tabs {
+  flex: 1;
+}
+
+body.phone .resume-tabs .seg-btn {
+  flex: 1;
+  padding: 0 6px;
+}
+
+body.phone .resume-row {
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 10px 4px;
+}
+
+body.phone .resume-main {
+  flex-basis: 100%;
+}
+
+body.phone .resume-meta {
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+body.phone .resume-prompt {
+  font-size: 13px;
+}
+
+/* ---------- Relatórios ---------- */
+
+body.phone .rep-controls {
+  flex-wrap: wrap;
+}
+
+body.phone .rep-period {
+  flex: 1 1 100%;
+}
+
+body.phone .rep-pill {
+  flex: 1;
+  height: 40px;
+  white-space: nowrap;
+}
+
+body.phone .rep-filter {
+  flex: 1;
+  max-width: none;
+}
+
+body.phone .rep-ranks {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* ---------- Bastidores: the tabs scroll ---------- */
+
+body.phone .bs-tabs {
+  flex: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+body.phone .bs-tab {
+  flex: 1 0 auto;
+  height: 42px;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- A tela do agente ---------- */
+
+body.phone .pc-backdrop {
+  padding: 0;
+}
+
+body.phone .pc-monitor {
+  padding: var(--safe-t) 0 0;
+  border-radius: 0;
+}
+
+body.phone .pc-screen {
+  border-radius: 0;
+}
+
+/* one window at a time, as big as the screen: there is nowhere to drag it to */
+body.phone .pc-win {
+  inset: 0 !important;
+  width: auto !important;
+  height: auto !important;
+  border-radius: 0;
+}
+
+body.phone .pc-win-bar {
+  height: 46px;
+}
+
+body.phone .pc-chin {
+  height: calc(48px + var(--safe-b));
+  padding-bottom: var(--safe-b);
+}
+
+body.phone .pc-plate {
+  margin-right: auto;
+  padding-left: 16px;
+}
+
+body.phone .pc-off {
+  height: 44px;
+}
+
+body.phone .pc-off kbd {
+  display: none;
+}
+
+body.phone #ui:has(> .pc-backdrop) > .panel {
+  inset: 0;
+  width: auto;
+}
+
+/* ---------- keys the phone does not have ---------- */
+
+body.phone :is(kbd, .crm-keys-hint) {
+  display: none;
+}
+
+/* ---------- rows of the Chat's list ---------- */
+
+body.phone .ch-nav-item {
+  min-height: 46px;
+}
+
+body.phone .ch-row-btn {
+  min-height: 56px;
+}
+
+/* there is no Esc to throw a take away */
+body.mobile .mic[data-phase='recording'] .mic-close {
+  display: grid;
+}
+
+/* the same menu is in the thread's own head */
+body.phone .ch-row-more {
+  display: none;
+}
+
+body.phone .ch-row:focus-within .ch-row-time {
+  visibility: visible;
+}
+
+/* ---------- rows of buttons and the Claude Code numbers ---------- */
+
+body.phone .bridge-row,
+body.phone .cs-bar {
+  flex-wrap: wrap;
+}
+
+body.phone .cs-picks {
+  flex: 1 1 100%;
+}
+
+body.phone .cs-pick {
+  min-height: 36px;
+}
+
+body.phone .cs-sp {
+  display: none;
+}
+
+/* the note of a window's foot has its own line, over the buttons */
+body.phone .modal-foot > :is(span, p, div):not(.grow, .rt-foot, .btn) {
+  flex: 1 1 100%;
+}
+
+body.phone .modal-foot > .grow:empty {
+  display: none;
+}
+
+body.phone .modal-foot > .grow:not(:empty),
+body.phone .bs-foot > :not(.btn) {
+  flex: 1 1 100%;
+}
+
+body.phone .bs-foot {
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+/* ---------- radio: the player beside its card, where a finger reaches it ---------- */
+
+/* iOS only starts the sound from a touch on the player itself */
+body.phone .radio-player {
+  top: auto;
+  bottom: 12px;
+  left: 12px;
+  z-index: 100000;
+  width: 192px;
+  height: 120px;
+  border: 2px solid var(--rpg-edge);
+  pointer-events: auto;
+  transform: none !important;
+}
+
+body.phone .radio-player.off-view {
+  visibility: visible;
+}
+
+body.phone .radio-player::after {
+  display: none;
+}
+
+body.phone .radio {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 212px;
+  width: auto;
+  min-height: 120px;
+  border-radius: 4px;
+}
+
+body.phone .radio-sub {
+  display: none;
+}
+
+body.phone .radio-name {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+body.phone .radio-off {
+  width: 40px;
+  height: 40px;
+}
+
+body.phone:has(.radio:not(.hidden)) .toasts {
+  bottom: calc(var(--below) + 144px);
+}
+
+body.phone .skull-list {
+  max-height: none;
+}
+
+body.phone .skull-row .roster-activity {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

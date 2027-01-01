@@ -92,6 +92,26 @@ export class PixelEngine {
     this.resize()
   }
 
+  /** CSS pixels per art pixel, now. */
+  get zoom(): number {
+    return this.scale
+  }
+
+  /** The zoom level closest to `scale`, with the floor under the fingers staying under them. */
+  zoomTo(scale: number, clientX: number, clientY: number): void {
+    const want = scale * this.dpr
+    const next = LEVELS.reduce((best, l, i) => (Math.abs(l - want) < Math.abs(LEVELS[best] - want) ? i : best), 0)
+    if (next === this.level) return
+    const before = this.art(clientX, clientY)
+    this.level = next
+    this.resize()
+    this.aim()
+    const after = this.art(clientX, clientY)
+    const f = floorAt(before.x - after.x, before.y - after.y)
+    this.jumpTo(this.focus.x + f.x, this.focus.z + f.z)
+    this.aim()
+  }
+
   jumpTo(x: number, z: number): void {
     this.target.set(x, 0, z)
     this.focus.copy(this.target)
@@ -107,6 +127,10 @@ export class PixelEngine {
     if ((window.devicePixelRatio || 1) !== this.dpr) this.resize()
     this.focus.lerp(this.target, 1 - Math.exp(-dt * 6))
     if (!this.moving) this.focus.copy(this.target)
+    this.aim()
+  }
+
+  private aim(): void {
     // a little above the floor point, so whoever stands there is in the middle
     const camX = Math.round(isoX(this.focus.x, this.focus.z) - this.width / 2)
     const camY = Math.round(isoY(this.focus.x, 0.7, this.focus.z) - this.height / 2)

@@ -1,4 +1,4 @@
-import { dialog, ipcMain, shell } from 'electron'
+import { ipcMain, shell } from 'electron'
 import { existsSync } from 'node:fs'
 import { sep } from 'node:path'
 import type { WorktreeFloor } from '@shared/types'
@@ -21,6 +21,7 @@ import {
   WORKTREES_DIR,
   type FoundWorktree,
 } from '../git'
+import { errorBox, messageBox } from '../native'
 import { changedPathSchema, commitMessageSchema, prTitleSchema, uuidSchema, parse } from '../validate'
 import { id, type IpcContext } from './context'
 
@@ -49,7 +50,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const ignoredLine = st.ignored
       ? `\n\nTem também ${plural(st.ignored, 'arquivo ou pasta ignorado', 'arquivos ou pastas ignorados')} pelo git (como .env ou node_modules), que somem junto com a cópia.`
       : ''
-    const { response } = await dialog.showMessageBox(win()!, {
+    const { response } = await messageBox(win(), {
       type: 'question',
       buttons: ['Manter a cópia', 'Remover a cópia', 'Cancelar'],
       // Nothing to lose: removing is the default, so copies don't pile up on disk.
@@ -68,7 +69,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
         st.dirty ? plural(st.dirty, 'mudança não commitada', 'mudanças não commitadas') : '',
         st.ignored ? plural(st.ignored, 'arquivo ignorado pelo git', 'arquivos ignorados pelo git') : '',
       ].filter(Boolean)
-      const sure = await dialog.showMessageBox(win()!, {
+      const sure = await messageBox(win(), {
         type: 'warning',
         buttons: ['Apagar e dispensar', 'Cancelar'],
         defaultId: 1,
@@ -172,7 +173,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const kept = w.unique
       ? `\n\nO branch tem ${plural(w.unique, 'commit que não está', 'commits que não estão')} em nenhum outro lugar: ele fica no repositório, só a pasta sai.`
       : ''
-    const { response } = await dialog.showMessageBox(win()!, {
+    const { response } = await messageBox(win(), {
       type: 'question',
       buttons: ['Remover a cópia', 'Cancelar'],
       defaultId: w.dirty ? 1 : 0,
@@ -198,7 +199,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const sizes = await Promise.all(safe.map((w) => (w.exists ? folderSize(w.root) : 0)))
     const total = sizes.reduce<number>((n, s) => n + (s ?? 0), 0)
     const ignored = safe.filter((w) => w.ignored).length
-    const { response } = await dialog.showMessageBox(win()!, {
+    const { response } = await messageBox(win(), {
       type: 'question',
       buttons: [`Remover ${safe.length === 1 ? 'a cópia' : `as ${safe.length} cópias`}`, 'Cancelar'],
       defaultId: 0,
@@ -250,7 +251,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const { r, c } = changesFor(raw)
     if (!c.git || c.committed || c.discarded) throw new Error('Não há mudanças para descartar aqui.')
     const n = c.files.filter((f) => f.restorable).length
-    const { response } = await dialog.showMessageBox(win()!, {
+    const { response } = await messageBox(win(), {
       type: 'warning',
       buttons: ['Descartar mudanças', 'Cancelar'],
       defaultId: 1,
@@ -264,7 +265,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const done = await discardChanges(c)
     const next = { ...c, discarded: true }
     manager.setChanges(r.id, next)
-    if (done.skipped.length) dialog.showErrorBox('Alguns arquivos ficaram como estão', `Não deu para restaurar:\n${done.skipped.slice(0, 20).join('\n')}`)
+    if (done.skipped.length) errorBox('Alguns arquivos ficaram como estão', `Não deu para restaurar:\n${done.skipped.slice(0, 20).join('\n')}`)
     return next
   })
   ipcMain.handle('office:commitResult', async (_e, raw: unknown, message: unknown) => {
@@ -281,7 +282,7 @@ export function registerWorktreesIpc(ctx: IpcContext): void {
     const wt = manager.agent(r.agentId)?.worktree
     if (!wt) throw new Error('Só dá para abrir PR de um agente que trabalha numa cópia isolada (worktree).')
     const t = parse(prTitleSchema, title, 'Escreva um título para o PR.')
-    const { response } = await dialog.showMessageBox(win()!, {
+    const { response } = await messageBox(win(), {
       type: 'question',
       buttons: ['Enviar e abrir PR', 'Cancelar'],
       defaultId: 0,

@@ -17,6 +17,7 @@ import { OPEN_AGENT_EVENT } from './office'
 import { modalA11y } from '../a11y'
 import { h, icon } from '../dom'
 import { cleanError, confirmDialog } from '../modals'
+import { onPhone, phoneBack, phoneClose } from '../phone'
 import { mountAta } from './ata'
 import { mountChat } from './chat'
 import type { MeetingPart, MeetingViewCtx } from './ctx'
@@ -148,11 +149,19 @@ export async function openMeetingRoomScreen(
 
   // ---------- frame ----------
   const heading = h('h1', { class: 'mr-room-title' }, 'Sala de reunião', h('small', {}, name))
-  const list = meetingList({ onSelect: (id) => void select(id), onNew: () => showNew() })
+  /** On a phone, the list (false) or what was opened from it (true). */
+  const front = (on: boolean) => box.classList.toggle('at-main', on)
+  const list = meetingList({
+    onSelect: (id) => void select(id).then(() => front(true)),
+    onNew: () => {
+      showNew()
+      front(true)
+    },
+  })
   const side = h(
     'aside',
     { class: 'mr-side', 'aria-label': 'Reuniões' },
-    h('div', { class: 'mr-side-head' }, icon('mic', 16), heading),
+    h('div', { class: 'mr-side-head' }, icon('mic', 16), heading, phoneClose('Fechar a sala de reunião', () => close())),
     list.el,
   )
 
@@ -183,6 +192,7 @@ export async function openMeetingRoomScreen(
   const head = h(
     'header',
     { class: 'mr-head' },
+    phoneBack('Voltar às reuniões', () => front(false)),
     h('div', { class: 'mr-head-text' }, title, meta),
     h('div', { class: 'mr-head-actions' }, panelBtn, delBtn, closeBtn),
   )
@@ -327,7 +337,7 @@ export async function openMeetingRoomScreen(
       header()
       render()
       // Durante a gravação o painel fica fechado; depois, a transcrição aparece.
-      setPanel(!isLive(d.meeting.status), tab)
+      setPanel(!isLive(d.meeting.status) && !onPhone(), tab)
     }
     if (segment !== undefined) ctxFor(id).highlightSegments([segment])
   }
@@ -630,7 +640,7 @@ export async function openMeetingRoomScreen(
     room = null
     void dropParts()
     el.remove()
-    if (liveRecording.id) toast('A reunião continua gravando. M volta para a sala.')
+    if (liveRecording.id) toast(`A reunião continua gravando. ${onPhone() ? 'Mais → Reunião' : 'M'} volta para a sala.`)
   }
   closeBtn.addEventListener('click', () => close())
   el.addEventListener('keydown', (e) => {
@@ -657,6 +667,7 @@ export async function openMeetingRoomScreen(
   const first = at?.meetingId ?? liveHere
   if (first) {
     await select(first, at?.segment)
+    front(true)
     // select() muda layout e notes; o TypeScript não vê isso.
     if ((layout as Layout | null) === 'live') (notes as NotesEditor | null)?.textarea.focus()
   } else {

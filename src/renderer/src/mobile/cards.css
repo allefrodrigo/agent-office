@@ -1,0 +1,230 @@
+/* What an agent brings, the reading screen and the agent's own panel, on the phone. */
+
+/* ---------- permission, question, plan, result: a sheet from the bottom ---------- */
+
+body.phone .dialog:not(.reader) {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 20;
+  width: auto;
+  max-height: calc(var(--vh) - var(--safe-t) - 32px);
+  padding-bottom: var(--safe-b);
+  border-width: 3px 0 0;
+  border-radius: 0;
+  transform: none;
+  animation: mb-rise 0.18s ease-out;
+}
+
+@keyframes mb-rise {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+body.phone .dialog-sub,
+body.phone .dialog-note,
+body.phone .dialog-meta {
+  font-size: 13px;
+}
+
+body.phone .dialog-title {
+  font-size: 16px;
+}
+
+body.phone .dialog-body {
+  overscroll-behavior: contain;
+}
+
+body.phone .code {
+  font-size: 13px;
+}
+
+body.phone .dialog-scroll {
+  max-height: none;
+}
+
+body.phone .q-options {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+body.phone .q-option {
+  min-height: 48px;
+  padding: 10px 14px;
+}
+
+body.phone .q-desc {
+  font-size: 13px;
+}
+
+body.phone .dialog-actions {
+  flex-wrap: wrap;
+}
+
+body.phone .dialog-actions > .grow {
+  display: none;
+}
+
+body.phone .dialog-actions > .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+body.phone .dialog-actions > .btn-primary {
+  flex-basis: 40%;
+}
+
+/* ---------- reading screen ---------- */
+
+body.phone .dialog.reader {
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
+  padding: var(--safe-t) 0 0;
+  background: #15162a;
+}
+
+body.phone .reader-side {
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+}
+
+body.phone .reader-figure {
+  background: none;
+  animation: none;
+}
+
+body.phone .reader-figure .figure {
+  width: 48px;
+  height: 64px;
+}
+
+body.phone .reader-figure .portrait {
+  width: 52px !important;
+  height: 52px !important;
+}
+
+body.phone .reader-plate {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+
+body.phone .reader-meta {
+  margin-top: 4px;
+  padding-top: 0;
+  border: 0;
+}
+
+body.phone .reader-window {
+  border-width: 3px 0 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+body.phone .reader-head {
+  flex-wrap: wrap;
+  padding: 6px 8px 6px 16px;
+}
+
+body.phone .reader-text {
+  padding: 16px 18px 24px;
+  font-size: 16px;
+  overscroll-behavior: contain;
+}
+
+body.phone .reader-compose {
+  padding: 10px 12px;
+}
+
+body.phone .reader-actions {
+  flex-wrap: wrap;
+  padding: 0 12px calc(12px + var(--safe-b));
+}
+
+body.phone .reader-actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+body.phone .reader-hint {
+  display: none;
+}
+
+/* ---------- agent panel ---------- */
+
+body.phone .panel {
+  inset: 0;
+  width: auto;
+  padding: var(--safe-t) 0 var(--safe-b);
+  border: 0;
+  border-radius: 0;
+  background: #15162a;
+  box-shadow: none;
+}
+
+/* name and buttons on the first line, what it is doing on the second */
+body.phone .ab-row {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+
+body.phone .ab:not(.ab-open) .ab-id {
+  display: contents;
+}
+
+body.phone .ab-name-row {
+  flex: 1;
+}
+
+body.phone .ab-name {
+  flex: 0 1 auto;
+}
+
+body.phone .ab-led-line {
+  flex: 1 1 100%;
+  order: 1;
+}
+
+body.phone .ab-led {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+
+body.phone .ab-led-line .btn-small {
+  height: 40px;
+  padding: 0 14px;
+}
+
+/* the icon is enough beside the name */
+body.phone .ab-screen {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  font-size: 0;
+}
+
+body.phone .panel-feed {
+  overscroll-behavior: contain;
+}
+
+body.phone :is(.panel-filter, .panel-search-input) {
+  min-height: 36px;
+}
+
+body.phone .composer-row .btn {
+  width: 46px;
+  height: 46px;
+  padding: 0;
+}
+
+/* "Ler" in the feed: 26 px wide for an icon on the computer, here it has a word */
+body.phone .final-open.final-read {
+  width: auto;
+  padding: 0 12px;
+}

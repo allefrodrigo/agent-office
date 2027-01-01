@@ -50,6 +50,8 @@ import { chatShowsAgent, chatStore, mountChat, openChat } from './ui/chat'
 import { closeCrm, crmChatStore, crmScreenOpen, crmStore, mountCrm, openCrm } from './ui/crm'
 import { botOf, onBotsIndex } from './ui/chat/bots-index'
 import { badgeText, countsAsUnread } from '@shared/bots-view'
+import { mobileHook } from './mobile/hook'
+import { watchPhones } from './ui/mobile'
 
 /** localStorage: '1' when the office lights are off (modo noturno). */
 const NIGHT_KEY = 'office.night'
@@ -73,7 +75,8 @@ async function boot(): Promise<void> {
   const initialNotices = initial.dataNotices ?? []
   const state = new State(initial)
   const ui = document.getElementById('ui')!
-  document.body.classList.add(`platform-${state.platform}`)
+  // The platform's classes make room for the window's own buttons; the phone has none.
+  if (!mobileHook.mount) document.body.classList.add(`platform-${state.platform}`)
   // Empty from the start, so screen readers read what goes in later (AO-38).
   mountLiveRegions(document.body)
 
@@ -296,6 +299,8 @@ async function boot(): Promise<void> {
   const syncLaunch = () => (studioLaunch.hidden = !codexReady || !game.currentProject)
 
   const radio = new Radio(document.getElementById('overlay')!)
+  /** The phone's top bar follows the floor. */
+  let floorChanged: () => void = () => undefined
 
   const game = new Game(document.getElementById('world')!, document.getElementById('overlay')!, state, {
     onAgentClick: (id, helper) => {
@@ -313,7 +318,7 @@ async function boot(): Promise<void> {
       nearId = id
       // "Não perturbe" (RN-17): during a meeting the card waits in the inbox.
       // With the Chat on this bot's thread, the card is in the thread only (CB-08).
-      if (!id || dialog.isOpen || quiet() || chatShowsAgent(id)) return
+      if (!id || dialog.isOpen || quiet() || chatShowsAgent(id) || mobileHook.away()) return
       const items = state.itemsFor(id)
       const first = items.permissions[0] ?? items.results[0]
       if (first && !dismissed.has(first.id)) openItem(id, first.id)
@@ -327,26 +332,31 @@ async function boot(): Promise<void> {
       hud.setFloors(game.floors, n)
       ribbon.floor(game.currentFar)
       syncLaunch()
+      floorChanged()
     },
     onTv: () => void radio.toggle(),
     onCoffee: () => openCoffee(ui, state, toast),
     // Chat dos bots (CB-11): the "bot" chip on an agent's name opens the bot's thread
     botOf: (a) => botOf(a.id, a.bot),
     onBotTag: (botId) => openChat(botId),
-    onRoutines: () =>
-      openRoutines(ui, state, {
-        toast,
-        openAgent: (id) => {
-          panel.open(id)
-          game.focusAgent(id)
-        },
-        openResult: (agentId, resultId) => {
-          game.focusAgent(agentId)
-          openItem(agentId, resultId)
-        },
-        project: () => game.currentProject,
-      }),
+    onRoutines: () => routinesHere(),
   })
+
+  /** The routines board of the floor on screen. */
+  function routinesHere(): void {
+    openRoutines(ui, state, {
+      toast,
+      openAgent: (id) => {
+        panel.open(id)
+        game.focusAgent(id)
+      },
+      openResult: (agentId, resultId) => {
+        game.focusAgent(agentId)
+        openItem(agentId, resultId)
+      },
+      project: () => game.currentProject,
+    })
+  }
 
   // a bot renamed, recolored or with a new agent: the chips and diamonds follow (no per-frame work)
   onBotsIndex(() => game.refreshBots())
@@ -484,6 +494,47 @@ async function boot(): Promise<void> {
   })
 
   const github = () => openGithub(ui, { toast, project: game.currentProject })
+
+  if (!mobileHook.mount) watchPhones(state, toast)
+  // On the phone (mobile.html) the keys and the dock become a tab bar and a menu (mobile/shell.ts).
+  mobileHook.mount?.({
+    ui,
+    state,
+    toast,
+    onFloor: (cb) => (floorChanged = cb),
+    openItem: (agentId, itemId) => openItem(agentId, itemId),
+    closeItem: () => dialog.isOpen && dialog.close(),
+    openAgent: (id) => void panel.open(id),
+    focusAgent: (id) => game.focusAgent(id),
+    showing: () => panel.showing,
+    newAgent: () => void newAgent(),
+    inbox: () => hud.toggleInbox(),
+    chat: (threadId) => openChat(threadId),
+    board: () => board.open(),
+    meeting: () => openMeetingRoom(game.currentFloorId),
+    studio: () => (codexReady && game.currentProject ? () => studio(game.currentProject!) : null),
+    crm: () => (crmOn() ? () => openCrm() : null),
+    reports: () => openReports(ui, state, { project: game.currentProject, toast }),
+    backstage: () => hud.openBackstage(),
+    github,
+    resume: () => hud.openResume(),
+    routines: () => routinesHere(),
+    coffee: () => openCoffee(ui, state, toast),
+    skull: () => openSkull(ui, state, dismiss),
+    radio: () => void radio.toggle(),
+    settings: (tab) => settings(tab),
+    about: () => hud.openAbout(),
+    goHome: () => game.goHome(),
+    overview: () => game.overview(),
+    night: () => setNight(!game.engine.night),
+    counts: () => ({ chat: chatStore.totalUnread(), crm: crmOn() ? crmStore.waiting() + crmChatStore.waiting() : 0, review: state.reviewCount, inbox: state.inboxCount }),
+    onCounts: (cb) => {
+      chatStore.on(cb)
+      crmStore.on(cb)
+      crmChatStore.on(cb)
+      state.onChange(cb)
+    },
+  })
 
   // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox; O the computer of the agent beside you.
   window.addEventListener('keydown', (e) => {

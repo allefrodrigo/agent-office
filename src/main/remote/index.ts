@@ -53,6 +53,8 @@ const parseFiles = (raw: unknown): AttachmentInput[] => {
   return files.data
 }
 
+type Folder = { id: string; name: string; cwd: string }
+
 export class RemoteDesk {
   private host: RemoteHost
   private clients = new Map<string, RemoteClient>()
@@ -78,7 +80,6 @@ export class RemoteDesk {
   /** The players of the paired computers: walking here (`guest`) or in their own office (`host`). */
   private players = new Map<string, { guest: RemotePresence | null; host: RemotePresence | null }>()
   /** The agent whose window is open, with its computer. */
-  private reading: { peer: string; id: string } | null = null
 
   constructor(private d: RemoteDeps) {
     const platform = d.platform ?? process.platform
@@ -178,7 +179,7 @@ export class RemoteDesk {
         log: (peer, news) => this.d.broadcast({ type: 'remote:log', log: { ...news, agentId: toPeerId(peer, news.agentId) } }),
       })
       this.clients.set(id, c)
-      if (this.reading?.peer === id) c.follow(this.reading.id)
+      c.follow(this.readAt(id))
       this.standIn(c)
       c.start()
     }
@@ -362,12 +363,21 @@ export class RemoteDesk {
     return { ...hired, agentId: toPeerId(peer, hired.agentId) }
   }
 
+  /** The agent each page has open over there, the last one opened at the end. '' = the window; the others are of phones. */
+  private reading = new Map<string, { peer: string; id: string }>()
+
   /** The window of an agent over there opened (its log comes as `remote:log`), or closed. */
-  follow(agentId: string | null): void {
+  follow(agentId: string | null, page = ''): void {
+    const was = this.reading.get(page)
     const far = agentId === null ? null : fromPeerId(agentId)
-    if (this.reading && this.reading.peer !== far?.peer) this.clients.get(this.reading.peer)?.follow(null)
-    this.reading = far
-    if (far) this.clients.get(far.peer)?.follow(far.id)
+    this.reading.delete(page)
+    if (far) this.reading.set(page, far)
+    for (const peer of new Set([was?.peer, far?.peer])) if (peer) this.clients.get(peer)?.follow(this.readAt(peer))
+  }
+
+  /** A paired computer sends one log at a time: the last one opened; when that closes, the one before. */
+  private readAt(peer: string): string | null {
+    return [...this.reading.values()].findLast((r) => r.peer === peer)?.id ?? null
   }
 
   /** The player moved here, or to the floor of a paired computer. */
@@ -483,6 +493,28 @@ export class RemoteDesk {
     if (patch.level === 'off') this.host.drop(id)
     else this.host.poke()
     this.sync()
+  }
+
+  /**
+   * WARNING: a paired computer sees a floor by its id, wherever the floor points to. What they may see
+   * is chosen in front of this computer, so a floor whose folder was changed from a phone stops showing
+   * there. Call it before the new folders are in place. Returns the names of the floors that left.
+   */
+  moved(before: readonly Folder[], after: readonly Folder[]): string[] {
+    const was = new Map(before.map((p) => [p.id, p.cwd]))
+    const ids = new Set(after.filter((p) => was.get(p.id) !== p.cwd).map((p) => p.id))
+    const left = new Set<string>()
+    for (const peer of this.d.store.peers()) {
+      const gone = peer.floors.filter((f) => ids.has(f))
+      if (!gone.length) continue
+      gone.forEach((f) => left.add(f))
+      this.d.store.update(peer.id, { floors: peer.floors.filter((f) => !ids.has(f)) })
+    }
+    if (!left.size) return []
+    log.info(`Remoto: ${left.size} andar(es) mudaram de pasta pelo celular e saíram dos computadores pareados`)
+    this.host.poke()
+    this.changed()
+    return after.filter((p) => left.has(p.id)).map((p) => p.name)
   }
 
   forget(id: string): void {

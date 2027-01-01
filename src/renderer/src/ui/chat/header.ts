@@ -4,6 +4,7 @@ import { BOT_LIMITS } from '@shared/types'
 import { h, icon } from '../dom'
 import { MODELS } from '../modals'
 import { modelLabel } from '../panel/helpers'
+import { phoneBack } from '../phone'
 import { botAvatar } from './avatar'
 import { showMenu, type MenuItem } from './menu'
 import { chatStore } from './store'
@@ -33,6 +34,8 @@ export interface HeaderCtx extends ChatCtx {
   showInOffice(): void
   showLog(): void
   exportMarkdown(): void
+  /** Phone: from the thread to the list. */
+  back(): void
   close(): void
 }
 
@@ -84,6 +87,7 @@ export class ChatHeader {
     this.el = h(
       'header',
       { class: 'ch-head' },
+      phoneBack('Voltar à lista', () => ctx.back()),
       this.avatarSlot,
       h('div', { class: 'ch-head-text' }, h('h2', { class: 'ch-head-name' }, this.nameBtn), this.sub),
       h(

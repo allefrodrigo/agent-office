@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import { z } from 'zod'
 import { REMOTE_LIMITS } from '@shared/remote'
+import { phonePage } from '../mobile/tap'
 import type { RemoteDesk } from '../remote'
 import { nameSchema } from '../remote/schema'
 import { parse } from '../validate'
@@ -31,7 +32,7 @@ export function registerRemoteIpc(desk: RemoteDesk): void {
   ipcMain.handle('office:remoteRetry', () => desk.wake(true))
   // The page's files may be paths of this disk; desk.call reads them, so only their content leaves.
   ipcMain.handle('office:farCall', (_e, method: unknown, args: unknown) => desk.call(method, args))
-  ipcMain.on('office:farWatch', (_e, id: unknown) => desk.follow(z.string().max(400).nullable().catch(null).parse(id)))
+  ipcMain.on('office:farWatch', (e, id: unknown) => desk.follow(z.string().max(400).nullable().catch(null).parse(id), phonePage(e) ?? ''))
   ipcMain.on('office:presence', (_e, at: unknown) => {
     const p = standingSchema.nullable().safeParse(at)
     if (p.success) desk.stand(p.data)

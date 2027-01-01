@@ -1,9 +1,10 @@
 import { arrowList, rove } from '../a11y'
 import { h, icon } from '../dom'
+import { phoneBack } from '../phone'
 
 // The frame of Configurações: the list of subjects on the left, one of them open on the right.
 
-export type SettingsTab = 'you' | 'agents' | 'economy' | 'accounts' | 'floors' | 'meetings' | 'chat' | 'crm' | 'computers' | 'video' | 'data' | 'help'
+export type SettingsTab = 'you' | 'agents' | 'economy' | 'accounts' | 'floors' | 'meetings' | 'chat' | 'crm' | 'mobile' | 'computers' | 'video' | 'data' | 'help'
 
 export interface TabSpec {
   id: SettingsTab
@@ -25,11 +26,14 @@ const TAB_KEY = 'agent-office:settings-tab'
 export function settingsTabs(tabs: TabSpec[], open?: SettingsTab): { el: HTMLElement; show(id: SettingsTab): void; alerts(): void; focus(): void } {
   const nav = h('div', { class: 'set-nav', role: 'tablist', 'aria-label': 'Assuntos', 'aria-orientation': 'vertical' })
   const panels = h('div', { class: 'set-panels' })
+  const where = h('span', {})
+  const el = h('div', { class: 'set-frame' }, nav, h('div', { class: 'set-side' }, h('div', { class: 'set-back' }, phoneBack('Voltar aos assuntos', () => front(false)), where), panels))
+  const front = (on: boolean) => el.classList.toggle('at-main', on)
   const parts = tabs.map((spec) => {
     const dot = h('span', { class: 'set-dot hidden' })
     const btn = h(
       'button',
-      { class: 'set-tab', type: 'button', role: 'tab', id: `set-tab-${spec.id}`, 'aria-controls': `set-panel-${spec.id}`, onclick: () => show(spec.id) },
+      { class: 'set-tab', type: 'button', role: 'tab', id: `set-tab-${spec.id}`, 'aria-controls': `set-panel-${spec.id}`, onclick: () => (show(spec.id), front(true)) },
       icon(spec.icon, 16),
       h('span', {}, spec.label),
       dot,
@@ -55,6 +59,7 @@ export function settingsTabs(tabs: TabSpec[], open?: SettingsTab): { el: HTMLEle
       p.btn.setAttribute('aria-selected', String(on))
       p.panel.classList.toggle('hidden', !on)
       if (on) rove(buttons, i)
+      if (on) where.textContent = p.spec.label
     })
     panels.scrollTop = 0
     before?.spec.leave?.()
@@ -79,5 +84,6 @@ export function settingsTabs(tabs: TabSpec[], open?: SettingsTab): { el: HTMLEle
   const last = localStorage.getItem(TAB_KEY)
   show(open ?? tabs.find((t) => t.id === last)?.id ?? tabs[0].id)
   alerts()
-  return { el: h('div', { class: 'set-frame' }, nav, panels), show, alerts, focus: () => parts.find((p) => p.spec.id === current)?.btn.focus() }
+  front(!!open)
+  return { el, show: (id) => (show(id), front(true)), alerts, focus: () => parts.find((p) => p.spec.id === current)?.btn.focus() }
 }

@@ -7,6 +7,7 @@ import { chatStore } from '../chat/store'
 import { h, icon } from '../dom'
 import { brainFields, meterField, MODES } from '../modals/brain'
 import { field, LAST_CWD } from '../modals/common'
+import { onPhone } from '../phone'
 
 // The routine form: who runs it, where, when (with a live sentence and the next 3 runs).
 
@@ -201,7 +202,7 @@ export function routineEditor(
     { class: 'input', 'aria-label': 'Bot' },
     ...(bots.length
       ? bots.map((b) => h('option', { value: b.id }, b.hidden ? `${b.name} (escondido)` : b.name))
-      : [h('option', { value: '' }, 'Nenhum bot ainda (crie no Chat, tecla C)')]),
+      : [h('option', { value: '' }, `Nenhum bot ainda (crie no Chat${onPhone() ? '' : ', tecla C'})`)]),
   ) as HTMLSelectElement
   if (who.kind === 'bot') {
     if (!bots.some((b) => b.id === who.botId)) botSel.append(h('option', { value: who.botId }, 'Bot apagado'))
@@ -316,7 +317,7 @@ export function routineEditor(
   save.addEventListener('click', async () => {
     const err = sched.error()
     if (err) return opts.toast(err, 'err')
-    if (kind.value === 'bot' && !chatStore.bot(botSel.value)) return opts.toast('Escolha um bot do Chat. Para criar um, abra o Chat (tecla C) e use Novo bot.', 'err')
+    if (kind.value === 'bot' && !chatStore.bot(botSel.value)) return opts.toast('Escolha um bot do Chat. Para criar um, abra o Chat e use Novo bot.', 'err')
     const d = draft()
     if (d.permissionMode === 'bypassPermissions' && d.who.kind !== 'agent' && !(await opts.confirmBypass())) return
     save.setAttribute('disabled', '')

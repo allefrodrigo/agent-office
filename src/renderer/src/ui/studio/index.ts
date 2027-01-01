@@ -8,6 +8,7 @@ import { modalA11y } from '../a11y'
 import { h, icon } from '../dom'
 import { renderMarkdown } from '../markdown'
 import { cleanError, confirmDialog, modal } from '../modals'
+import { onPhone } from '../phone'
 import { studioRoot } from '@shared/projects'
 import { integrationsView, readStatus } from './integrations'
 import { galleryPanel } from './gallery'
@@ -114,7 +115,7 @@ export async function openStudio(root: HTMLElement, state: State, floor: Project
 
   // Nós: the node library. Minimized it becomes a rail of icons that still adds nodes.
   const rail = h('div', { class: 'st-rail', role: 'toolbar', 'aria-label': 'Nós' })
-  const nodesW = widget({ id: 'nos', title: 'Nós', icon: 'plus', mini: rail })
+  const nodesW = widget({ id: 'nos', title: 'Nós', icon: 'plus', mini: onPhone() ? undefined : rail })
   const palette = h('div', { class: 'st-palette' })
   nodesW.body.append(palette)
 
@@ -302,6 +303,42 @@ export async function openStudio(root: HTMLElement, state: State, floor: Project
     },
     { passive: false },
   )
+  // Two fingers zoom at the point between them, wherever they land.
+  const fingers = new Map<number, { x: number; y: number }>()
+  const pinch = () => {
+    const [a, b] = [...fingers.values()]
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, far: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)) }
+  }
+  let stopPan: (() => void) | null = null
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch') return
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (fingers.size < 2) return
+      e.stopImmediatePropagation()
+      stopPan?.()
+    },
+    true,
+  )
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!fingers.has(e.pointerId)) return
+      const was = fingers.size === 2 ? pinch() : null
+      fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (!was) return
+      e.stopImmediatePropagation()
+      const now = pinch()
+      const r = canvas.getBoundingClientRect()
+      view.x += now.x - was.x
+      view.y += now.y - was.y
+      zoomAt((view.zoom * now.far) / was.far, now.x - r.left, now.y - r.top)
+    },
+    true,
+  )
+  for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(end, (e) => void fingers.delete(e.pointerId), true)
+
   // pan by dragging the background
   canvas.addEventListener('pointerdown', (e) => {
     if (e.target !== canvas && e.target !== world && e.target !== svg) return
@@ -316,12 +353,17 @@ export async function openStudio(root: HTMLElement, state: State, floor: Project
       applyView()
     }
     const up = () => {
+      stopPan = null
       canvas.classList.remove('panning')
       canvas.removeEventListener('pointermove', move)
+      canvas.removeEventListener('pointerup', up)
+      canvas.removeEventListener('pointercancel', up)
       s.save()
     }
+    stopPan = up
     canvas.addEventListener('pointermove', move)
-    canvas.addEventListener('pointerup', up, { once: true })
+    canvas.addEventListener('pointerup', up)
+    canvas.addEventListener('pointercancel', up)
   })
 
   // ---------- nodes ----------
