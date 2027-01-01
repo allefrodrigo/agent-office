@@ -189,7 +189,9 @@ async function cwdFromTranscript(sessionId: string): Promise<string | null> {
   return cwd
 }
 
-function findTranscript(sessionId: string): string | null {
+/** The session's transcript on this machine; the id is checked, since it becomes a file name. */
+export function findTranscript(sessionId: string): string | null {
+  if (!isSessionId(sessionId)) return null
   const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects')
   try {
     for (const dir of readdirSync(root)) {

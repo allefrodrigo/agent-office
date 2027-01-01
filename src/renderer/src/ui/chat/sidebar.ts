@@ -15,6 +15,7 @@ import type { Bot, Channel } from '@shared/types'
 import { arrowList, keepFocus, rove } from '../a11y'
 import { h, icon } from '../dom'
 import { confirmDialog } from '../modals'
+import { phoneClose } from '../phone'
 import { botAvatar } from './avatar'
 import { deleteChannel } from './channels/form'
 import { channelStore } from './channels/store'
@@ -47,6 +48,7 @@ export interface SidebarCtx extends ChatCtx {
   openConnections(): void
   screen(): 'automations' | 'connections' | null
   openPalette(): void
+  close(): void
 }
 
 /** localStorage: the folders the player opened or closed, `{ [floor | floor/bots | floor/channels]: open }`. */
@@ -107,7 +109,7 @@ export class ChatSidebar {
     this.el = h(
       'aside',
       { class: 'ch-side', 'aria-label': 'Bots e canais' },
-      h('div', { class: 'ch-side-head' }, h('div', { class: 'ch-side-brand' }, icon('message', 18), this.heading)),
+      h('div', { class: 'ch-side-head' }, h('div', { class: 'ch-side-brand' }, icon('message', 18), this.heading), phoneClose('Fechar o Chat', () => ctx.close())),
       h('div', { class: 'ch-goto-wrap' }, goTo),
       this.nav,
       h(

@@ -2,6 +2,7 @@ import type { AccountLimit, AgentResult, AgentSummary, LogEntry, PermissionDecis
 import { accountPool } from '@shared/accounts'
 import type { State } from '../state'
 import { asDialog, FocusReturn, isTyping, labelDialog } from './a11y'
+import { commitHint, diffLines } from './diff'
 import { formatCost, formatDuration, h, icon } from './dom'
 import { MicButton } from './voice'
 import { renderMarkdown } from './markdown'
@@ -709,22 +710,6 @@ export class Dialog {
   }
 }
 
-/** A unified diff as colored lines. Every line goes in as text, never as HTML. */
-function diffLines(text: string): HTMLElement[] {
-  return text.split('\n').map((l) => {
-    const cls = /^(diff --git|index |--- |\+\+\+ |new file|deleted file|similarity|rename )/.test(l)
-      ? 'diff-file'
-      : l.startsWith('@@')
-        ? 'diff-hunk'
-        : l.startsWith('+')
-          ? 'diff-add'
-          : l.startsWith('-')
-            ? 'diff-del'
-            : 'diff-ctx'
-    return h('div', { class: cls }, l || ' ')
-  })
-}
-
 /** The text without Markdown marks, cut at a word near `max` characters. */
 function excerpt(md: string, max = 240): string {
   const s = md
@@ -736,16 +721,6 @@ function excerpt(md: string, max = 240): string {
     .replace(/\s+/g, ' ')
     .trim()
   return s.length > max ? `${s.slice(0, max).replace(/\s+\S*$/, '')}…` : s
-}
-
-/** First line of the report, without markdown, as a commit subject. */
-function commitHint(text: string): string {
-  const line = text
-    .split('\n')
-    .map((l) => l.replace(/^[#>*\-\s]+/, '').replace(/[*_`]/g, '').trim())
-    .find(Boolean)
-  const s = (line ?? 'Mudanças do agente').replace(/\s+/g, ' ')
-  return s.length > 72 ? `${s.slice(0, 71).replace(/\s+\S*$/, '')}…` : s
 }
 
 function cleanErr(err: unknown): string {

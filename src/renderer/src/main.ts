@@ -9,7 +9,6 @@ import { Hud } from './ui/hud'
 import { Radio } from './ui/radio'
 import type { DataNotice, ProjectFloor } from '@shared/types'
 import { DEFAULT_VIDEO, effectiveVideo, frameInterval } from '@shared/video'
-import { openAccounts } from './ui/accounts'
 import { openSkull } from './ui/skull'
 import { openRoutines } from './ui/routines'
 import { openReports } from './ui/reports'
@@ -24,8 +23,13 @@ import { openAbout } from './ui/about'
 import { openBackstage, refreshBackstage } from './ui/backstage'
 import { isSafe, sizeText } from './ui/backstage/worktrees'
 import { openCoffee } from './ui/coffee'
+import { Computer } from './ui/computer'
 import { mountQuitBanner } from './ui/quit'
-import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings } from './ui/modals'
+import { openFarAgent } from './ui/computers/agent'
+import { hirable, openFarHire } from './ui/computers/hire'
+import { mountRemoteRibbon } from './ui/computers/ribbon'
+import { isPeerId } from '@shared/remote'
+import { cleanError, confirmDialog, openNewAgent, openNewFloor, openResume, openRunSquad, openSettings, type SettingsTab } from './ui/modals'
 import { osText } from './ui/os-text'
 import { openStudio } from './ui/studio'
 import { creativeReady } from '@shared/creative'
@@ -46,6 +50,8 @@ import { chatShowsAgent, chatStore, mountChat, openChat } from './ui/chat'
 import { closeCrm, crmChatStore, crmScreenOpen, crmStore, mountCrm, openCrm } from './ui/crm'
 import { botOf, onBotsIndex } from './ui/chat/bots-index'
 import { badgeText, countsAsUnread } from '@shared/bots-view'
+import { mobileHook } from './mobile/hook'
+import { watchPhones } from './ui/mobile'
 
 /** localStorage: '1' when the office lights are off (modo noturno). */
 const NIGHT_KEY = 'office.night'
@@ -69,7 +75,8 @@ async function boot(): Promise<void> {
   const initialNotices = initial.dataNotices ?? []
   const state = new State(initial)
   const ui = document.getElementById('ui')!
-  document.body.classList.add(`platform-${state.platform}`)
+  // The platform's classes make room for the window's own buttons; the phone has none.
+  if (!mobileHook.mount) document.body.classList.add(`platform-${state.platform}`)
   // Empty from the start, so screen readers read what goes in later (AO-38).
   mountLiveRegions(document.body)
 
@@ -149,8 +156,46 @@ async function boot(): Promise<void> {
    * dialog. On a project floor the folder is the project's.
    */
   const newAgent = async (tab?: 'summon') => {
+    const far = game.currentFar
+    if (far) {
+      if (hirable(state).some((p) => p.id === far.peer!.id)) return newFarAgent(far.peer!.id, '', far.id)
+      return toast(`Este andar é de ${far.peer!.name}, e daqui você não chama agentes nele. Para liberar, abra lá Configurações → Computadores.`)
+    }
+    return newAgentHere(tab)
+  }
+
+  /** "Novo agente" on a paired computer this one commands. */
+  const newFarAgent = (peer: string, task: string, floor?: string) =>
+    openFarHire(ui, state, {
+      peer,
+      floor,
+      task,
+      toast,
+      elsewhere: (next, typed) => (next ? newFarAgent(next, typed) : void newAgentHere(typed ? 'hire' : undefined, typed)),
+      hired: (id) => whenHere(id, () => {
+        game.focusAgent(id)
+        openFar(id)?.focusInput()
+      }),
+    })
+
+  /** Runs once an agent of a paired computer shows up: the order's answer may come before the news of it. */
+  const whenHere = (id: string, then: () => void) => {
+    if (state.person(id)) return then()
+    const off = state.onChange(() => {
+      if (!state.person(id)) return
+      stop()
+      then()
+    })
+    const timer = setTimeout(() => stop(), 10_000)
+    const stop = () => {
+      off()
+      clearTimeout(timer)
+    }
+  }
+
+  const newAgentHere = async (tab?: 'summon' | 'hire', task?: string) => {
     const project = game.currentProject
-    const choice = await openNewAgent(ui, state, project, { toast, tab, hireSquad: project ? () => hireSquad(project) : undefined })
+    const choice = await openNewAgent(ui, state, project, { toast, tab, task, elsewhere: newFarAgent, hireSquad: project ? () => hireSquad(project) : undefined })
     if (choice?.kind !== 'summon') return
     try {
       const a = await window.office.summon(choice.cwd, choice.permissionMode, choice.brain, choice.worktree)
@@ -178,7 +223,7 @@ async function boot(): Promise<void> {
   const newFloor = async () => {
     const floor = await openNewFloor(ui, state, toast)
     if (!floor) return
-    game.setProjects(state.settings.projects, state.squads)
+    game.setProjects(state.floors, state.everySquad)
     game.goFloor(state.settings.projects.findIndex((p) => p.id === floor.id) + 1)
     toast(`Andar ${floor.name} pronto. Quem você contratar ou chamar aqui trabalha em ${floor.cwd}.`, 'ok')
   }
@@ -254,13 +299,17 @@ async function boot(): Promise<void> {
   const syncLaunch = () => (studioLaunch.hidden = !codexReady || !game.currentProject)
 
   const radio = new Radio(document.getElementById('overlay')!)
+  /** The phone's top bar follows the floor. */
+  let floorChanged: () => void = () => undefined
 
   const game = new Game(document.getElementById('world')!, document.getElementById('overlay')!, state, {
     onAgentClick: (id, helper) => {
+      if (isPeerId(id)) return void openFar(id)
       const items = state.itemsFor(id)
       if (!helper && (items.permissions.length || items.results.length)) openItem(id)
       panel.open(id, helper ?? null)
     },
+    onMonitor: (id) => openComputer(id),
     onNear: (id) => {
       if (nearId && nearId !== id) {
         for (const p of state.itemsFor(nearId).permissions) dismissed.delete(p.id)
@@ -269,7 +318,7 @@ async function boot(): Promise<void> {
       nearId = id
       // "Não perturbe" (RN-17): during a meeting the card waits in the inbox.
       // With the Chat on this bot's thread, the card is in the thread only (CB-08).
-      if (!id || dialog.isOpen || quiet() || chatShowsAgent(id)) return
+      if (!id || dialog.isOpen || quiet() || chatShowsAgent(id) || mobileHook.away()) return
       const items = state.itemsFor(id)
       const first = items.permissions[0] ?? items.results[0]
       if (first && !dismissed.has(first.id)) openItem(id, first.id)
@@ -281,46 +330,62 @@ async function boot(): Promise<void> {
     onMeeting: (floor) => openMeetingRoom(floor),
     onFloor: (n) => {
       hud.setFloors(game.floors, n)
+      ribbon.floor(game.currentFar)
       syncLaunch()
+      floorChanged()
     },
     onTv: () => void radio.toggle(),
     onCoffee: () => openCoffee(ui, state, toast),
     // Chat dos bots (CB-11): the "bot" chip on an agent's name opens the bot's thread
     botOf: (a) => botOf(a.id, a.bot),
     onBotTag: (botId) => openChat(botId),
-    onRoutines: () =>
-      openRoutines(ui, state, {
-        toast,
-        openAgent: (id) => {
-          panel.open(id)
-          game.focusAgent(id)
-        },
-        openResult: (agentId, resultId) => {
-          game.focusAgent(agentId)
-          openItem(agentId, resultId)
-        },
-        project: () => game.currentProject,
-      }),
+    onRoutines: () => routinesHere(),
   })
+
+  /** The routines board of the floor on screen. */
+  function routinesHere(): void {
+    openRoutines(ui, state, {
+      toast,
+      openAgent: (id) => {
+        panel.open(id)
+        game.focusAgent(id)
+      },
+      openResult: (agentId, resultId) => {
+        game.focusAgent(agentId)
+        openItem(agentId, resultId)
+      },
+      project: () => game.currentProject,
+    })
+  }
 
   // a bot renamed, recolored or with a new agent: the chips and diamonds follow (no per-frame work)
   onBotsIndex(() => game.refreshBots())
 
+  /** The window of an agent of a paired computer: what it offers follows the level given over there. */
+  const openFar = (id: string) => openFarAgent(ui, state, id, { goTo: (to) => game.focusAgent(to), toast })
+
+  const settings = (tab?: SettingsTab) => openSettings(ui, state, toast, { tab, tour: replayTour })
+
   const hud = new Hud(ui, state, {
     openAgent: (id) => {
+      if (isPeerId(id)) {
+        game.focusAgent(id)
+        return void openFar(id)
+      }
       panel.open(id)
       game.focusAgent(id)
     },
     focusAgent: (id) => game.focusAgent(id),
     openItem: (agentId, itemId) => openItem(agentId, itemId),
-    settings: (section) => openSettings(ui, state, toast, { section, tour: replayTour }),
+    settings: (tab) => settings(tab),
     goHome: () => game.goHome(),
     zoom: (d) => game.zoom(d),
     toggleNight: () => setNight(!game.engine.night),
     newAgent: () => void newAgent(),
     goFloor: (n) => game.goFloor(n),
     newFloor: () => void newFloor(),
-    accounts: () => openAccounts(ui, state, toast),
+    accounts: () => settings('accounts'),
+    computers: () => settings('computers'),
     reports: () => openReports(ui, state, { project: game.currentProject, toast }),
     quit: () => void window.office.quitApp().catch((err) => toast(cleanError(err), 'err')),
     mini: () => void window.office.petEnter(),
@@ -357,10 +422,27 @@ async function boot(): Promise<void> {
       }),
   }, radio)
 
+  // The agent's computer: from its monitor, "Ver a tela" on its name or on the panel, or O by its desk.
+  const computer = new Computer(ui, state, {
+    toast,
+    talk: (id) => {
+      if (panel.isOpen && panel.showing === id) return panel.close()
+      void panel.open(id).then(() => panel.focusInput())
+    },
+    openItem: (agentId, itemId) => openItem(agentId, itemId),
+  })
+  function openComputer(id: string): void {
+    panel.close()
+    // a card left open waits in the inbox
+    if (dialog.isOpen) dialog.close()
+    computer.open(id, game.monitorRect(id))
+  }
+
   radio.attach({ corners: () => game.tvCorners(), setOn: (on) => game.setTvOn(on) })
 
   const panel = new AgentPanel(ui, state, {
     goTo: (id) => game.goToAgent(id),
+    seeScreen: (id) => openComputer(id),
     closeTerminal: (id) => void closeTerminal(id),
     openItem: (agentId, itemId, read) => openItem(agentId, itemId, read),
     toast,
@@ -371,6 +453,7 @@ async function boot(): Promise<void> {
     chooseAccount: (id, limit) => dialog.chooseAccount(id, limit),
   })
   mountQuitBanner(ui, state, toast)
+  const ribbon = mountRemoteRibbon(ui, state, { goHome: () => game.goHome(), toast })
   // Once per start, after the office settles: copies nobody uses any more are only disk space.
   setTimeout(() => {
     void window.office
@@ -412,7 +495,48 @@ async function boot(): Promise<void> {
 
   const github = () => openGithub(ui, { toast, project: game.currentProject })
 
-  // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox.
+  if (!mobileHook.mount) watchPhones(state, toast)
+  // On the phone (mobile.html) the keys and the dock become a tab bar and a menu (mobile/shell.ts).
+  mobileHook.mount?.({
+    ui,
+    state,
+    toast,
+    onFloor: (cb) => (floorChanged = cb),
+    openItem: (agentId, itemId) => openItem(agentId, itemId),
+    closeItem: () => dialog.isOpen && dialog.close(),
+    openAgent: (id) => void panel.open(id),
+    focusAgent: (id) => game.focusAgent(id),
+    showing: () => panel.showing,
+    newAgent: () => void newAgent(),
+    inbox: () => hud.toggleInbox(),
+    chat: (threadId) => openChat(threadId),
+    board: () => board.open(),
+    meeting: () => openMeetingRoom(game.currentFloorId),
+    studio: () => (codexReady && game.currentProject ? () => studio(game.currentProject!) : null),
+    crm: () => (crmOn() ? () => openCrm() : null),
+    reports: () => openReports(ui, state, { project: game.currentProject, toast }),
+    backstage: () => hud.openBackstage(),
+    github,
+    resume: () => hud.openResume(),
+    routines: () => routinesHere(),
+    coffee: () => openCoffee(ui, state, toast),
+    skull: () => openSkull(ui, state, dismiss),
+    radio: () => void radio.toggle(),
+    settings: (tab) => settings(tab),
+    about: () => hud.openAbout(),
+    goHome: () => game.goHome(),
+    overview: () => game.overview(),
+    night: () => setNight(!game.engine.night),
+    counts: () => ({ chat: chatStore.totalUnread(), crm: crmOn() ? crmStore.waiting() + crmChatStore.waiting() : 0, review: state.reviewCount, inbox: state.inboxCount }),
+    onCounts: (cb) => {
+      chatStore.on(cb)
+      crmStore.on(cb)
+      crmChatStore.on(cb)
+      state.onChange(cb)
+    },
+  })
+
+  // T opens the board, like a shortcut in any kanban; N opens "Novo agente"; R the reports; I the inbox; O the computer of the agent beside you.
   window.addEventListener('keydown', (e) => {
     const a = document.activeElement
     if (a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement || a instanceof HTMLSelectElement) return
@@ -427,6 +551,11 @@ async function boot(): Promise<void> {
     if (e.key.toLowerCase() === 'm' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) void window.office.petEnter()
     if (e.key.toLowerCase() === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) github()
     if (e.key.toLowerCase() === 'i' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) hud.toggleInbox()
+    if (e.key.toLowerCase() === 'o' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
+      const id = game.deskNear ?? panel.showing
+      if (id) openComputer(id)
+      else toast('Chegue perto de um agente na mesa dele, ou clique no monitor, para ver a tela.')
+    }
     if (e.key.toLowerCase() === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey && !e.repeat && !board.isOpen && !ui.querySelector('.backdrop')) {
       e.preventDefault()
       void newAgent()
@@ -534,7 +663,7 @@ async function boot(): Promise<void> {
 
   state.onChange(() => {
     applyVideo()
-    game.setProjects(state.settings.projects, state.squads)
+    game.setProjects(state.floors, state.everySquad)
     syncLaunch()
     syncCrm()
     hud.render()
@@ -551,6 +680,20 @@ async function boot(): Promise<void> {
     showDataNotice(ui, n)
   }
   for (const n of initialNotices) notice(n)
+
+  /** Requests of the paired computers this one commands: a toast for each new one, by id. */
+  let farKnown = new Set(state.paired.waiting().requests.map((r) => r.id))
+  const farNews = () => {
+    const { requests } = state.paired.waiting()
+    const fresh = requests.filter((r) => !farKnown.has(r.id))
+    farKnown = new Set(requests.map((r) => r.id))
+    for (const r of fresh.slice(0, 3)) {
+      const a = state.person(r.agentId)
+      const text = a && `${a.name}, em ${state.peerOf(r.agentId)?.name}, ${r.kind === 'question' ? 'tem uma pergunta' : r.kind === 'plan' ? 'trouxe um plano' : 'pede sua permissão'}. I abre a caixa de entrada.`
+      if (text && !quiet()) toast(text)
+      if (text) announce(text, quiet() ? 'polite' : 'assertive')
+    }
+  }
 
   window.office.onEvent((e) => {
     if (e.type === 'data:notice') return notice(e.notice)
@@ -588,8 +731,15 @@ async function boot(): Promise<void> {
       hud.renderInfo()
       return refreshBackstage()
     }
+    // The floor under your feet goes when its computer does: say why you are back downstairs.
+    if (e.type === 'remote:office' && !e.patch) {
+      const peer = game.currentFar?.peer
+      if (peer?.id === e.peerId) toast(`Os andares de ${peer.name} saíram da tela. Você voltou para o térreo.`)
+    }
+    if (e.type === 'remote:did') return toast(e.text)
     const before = e.type === 'ticket:upsert' ? state.tickets.get(e.ticket.id) : undefined
     state.apply(e)
+    if (e.type === 'remote:office') farNews()
     if (e.type === 'result:changes') dialog.syncChanges(e.resultId)
     if (e.type === 'ticket:upsert' && e.ticket.status !== before?.status) {
       const by = e.ticket.activity.at(-1)?.actor
@@ -635,11 +785,25 @@ async function boot(): Promise<void> {
   const hidden = () => loop.hidden || (!headless && document.visibilityState === 'hidden')
   let stepped = performance.now()
   let drawnAt = 0
+  /** Tells the paired computers where the player is: only when it moved, at most five times a second. */
+  let told = ''
+  let toldAt = 0
+  const tellWhere = (now: number) => {
+    if (!state.remote.peers.length) return void (told = '')
+    if (now - toldAt < 200) return
+    toldAt = now
+    const at = game.standing
+    const key = JSON.stringify(at)
+    if (key === told) return
+    told = key
+    window.office.presence(at)
+  }
   /** Moves the world to `now` in steps of at most 50 ms; long gaps (hidden for minutes) are cut at `capS`. */
   const advance = (now: number, capS: number): number => {
     const dt = Math.min(capS, Math.max(0, (now - stepped) / 1000))
     stepped = now
     for (let left = dt; left > 1e-6; left -= 0.05) game.update(Math.min(0.05, left))
+    tellWhere(now)
     return dt
   }
   const frame = (now: number) => {
@@ -686,6 +850,7 @@ async function boot(): Promise<void> {
       __panel: panel,
       __dialog: dialog,
       __board: board,
+      __computer: computer,
       __tour: tour,
       // RN-17: AGENT_OFFICE_EVAL="__setMeetingLive({ floor: 'terreo', startedAt: Date.now() - 754000 })"
       __setMeetingLive: setMeetingLive,

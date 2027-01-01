@@ -55,6 +55,11 @@ export class AgentPanel extends PanelComposer {
     return this.agentId !== null
   }
 
+  /** The agent on the panel; null when it is closed. */
+  get showing(): string | null {
+    return this.agentId
+  }
+
   focusInput(): void {
     this.input.focus()
   }

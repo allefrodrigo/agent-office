@@ -8,6 +8,7 @@ import { cleanError, confirmDialog, EFFORTS, MODELS, MODES } from '../modals'
 import { SESSION_SIZES, tokensLabel } from '../modals/brain'
 import { renderHelpers } from '../panel-helpers'
 import { osText } from '../os-text'
+import { onPhone } from '../phone'
 import { portrait } from '../portrait'
 import { saveAgentAsTemplate } from '../templates'
 import { adviceBanner, warnTokens } from './economy'
@@ -54,8 +55,8 @@ export abstract class PanelHead extends PanelSearch {
     this.input.placeholder = terminal
       ? 'Sessão do terminal: responda por lá. Permissões chegam aqui.'
       : a.status === 'working' || a.status === 'starting'
-        ? 'Mande uma instrução (entra na fila do agente)…'
-        : 'Mande uma nova tarefa… (comece com ! para rodar um comando no terminal)'
+        ? `Mande uma instrução${onPhone() ? '' : ' (entra na fila do agente)'}…`
+        : `Mande uma nova tarefa…${onPhone() ? '' : ' (comece com ! para rodar um comando no terminal)'}`
   }
 
   /** Esc on a busy agent: confirm first, so a stray Esc does not stop the work. */
@@ -129,6 +130,7 @@ export abstract class PanelHead extends PanelSearch {
             h('div', { class: 'ab-name-row' }, name, a.source === 'terminal' ? h('span', { class: 'chip chip-term' }, 'terminal') : null, branchChip(a), open ? null : accountChip(this.state, a), helpersChip(a, !open)),
             open ? h('div', { class: 'ab-role' }, a.role === 'orchestrator' ? 'Orquestrador' : 'Agente', accountChip(this.state, a)) : led(false),
           ),
+          this.actions.seeScreen ? h('button', { class: 'btn btn-small ab-screen', title: 'Arquivos, comandos, páginas e imagens na tela do agente (O)', onclick: () => this.actions.seeScreen?.(a.id) }, icon('monitor', 14), 'Tela') : null,
           h('button', { class: 'icon-btn ab-toggle', title: open ? 'Menos detalhes' : 'Mais detalhes', onclick: () => this.toggleBadge() }, icon('chevron', 16)),
           h('button', { class: 'icon-btn', title: 'Fechar (Esc)', onclick: () => this.close() }, icon('x', 16)),
         ),

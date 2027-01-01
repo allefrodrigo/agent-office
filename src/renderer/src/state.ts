@@ -1,4 +1,6 @@
-import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
+import { fromPeerId, type FloorPeer, type FloorView } from '@shared/remote'
+import { PairedOffices } from '@shared/remote-view'
+import type { Account, AccountStatus, AgentResult, AgentSummary, BgProcess, BridgeStatus, LedgerToday, LogEntry, MacJob, MobileState, OfficeEvent, OfficeState, PermissionRequest, PlanUsage, QuitWait, RemoteLog, RemotePresence, RemoteRequest, RemoteResult, RemoteState, Routine, Settings, SquadInfo, SystemStats, Ticket } from '@shared/types'
 
 type Listener = () => void
 
@@ -36,8 +38,16 @@ export class State {
   caffeineAwake: boolean
   /** Leaving once the agents finish (the "saindo" banner); null = staying. */
   quitWait: QuitWait | null = null
+  /** Celular: on or off, the address and the phones. */
+  mobile: MobileState
+  /** What the paired computers show here, apart from everything above. */
+  readonly paired: PairedOffices
+  /** Where the player of each paired computer is, by Peer.id. */
+  readonly visitors: Map<string, RemotePresence>
   private listeners = new Set<Listener>()
   private logListeners = new Set<(agentId: string, entry: LogEntry) => void>()
+  private farLogListeners = new Set<(news: RemoteLog) => void>()
+  private visitorListeners = new Set<(peerId: string, at: RemotePresence | null) => void>()
   private subLogListeners = new Set<(agentId: string, subId: string, entries: LogEntry[]) => void>()
 
   constructor(initial: OfficeState) {
@@ -58,6 +68,9 @@ export class State {
     this.routines = initial.routines ?? []
     this.macJobs = initial.macJobs ?? []
     this.caffeineAwake = initial.caffeineAwake ?? false
+    this.paired = new PairedOffices(initial.remote, initial.offices)
+    this.mobile = initial.mobile
+    this.visitors = new Map(Object.entries(initial.visitors ?? {}))
   }
 
   onChange(cb: Listener): () => void {
@@ -73,6 +86,18 @@ export class State {
   onSubLog(cb: (agentId: string, subId: string, entries: LogEntry[]) => void): () => void {
     this.subLogListeners.add(cb)
     return () => this.subLogListeners.delete(cb)
+  }
+
+  /** News of the log this page follows on a paired computer (office.farWatch). */
+  onFarLog(cb: (news: RemoteLog) => void): () => void {
+    this.farLogListeners.add(cb)
+    return () => this.farLogListeners.delete(cb)
+  }
+
+  /** The player of a paired computer moved, or left (null). */
+  onVisitor(cb: (peerId: string, at: RemotePresence | null) => void): () => void {
+    this.visitorListeners.add(cb)
+    return () => this.visitorListeners.delete(cb)
   }
 
   account(id: string | undefined): Account | undefined {
@@ -110,6 +135,17 @@ export class State {
         }
         return
       }
+      // Several a second while someone walks: nothing but the map redraws.
+      case 'remote:presence':
+        if (e.presence) this.visitors.set(e.peerId, e.presence)
+        else this.visitors.delete(e.peerId)
+        for (const l of this.visitorListeners) l(e.peerId, e.presence)
+        return
+      case 'remote:log':
+        for (const l of this.farLogListeners) l(e.log)
+        return
+      case 'remote:did':
+        return
       case 'usage':
         this.usage = e.usage
         break
@@ -172,6 +208,15 @@ export class State {
       case 'macJobs':
         this.macJobs = e.jobs
         break
+      case 'mobile':
+        this.mobile = e.mobile
+        break
+      case 'remote':
+        this.paired.remote = e.remote
+        break
+      case 'remote:office':
+        this.paired.patch(e.peerId, e.patch)
+        break
     }
     this.changed()
   }
@@ -216,12 +261,52 @@ export class State {
     return n
   }
 
-  /** Elevator floor an agent works on: 0 = ground floor, n = settings.projects[n - 1]. */
+  /** Elevator floor an agent works on: 0 = ground floor, n = floors[n - 1]. */
   floorOf(a: AgentSummary): number {
-    return a.project ? this.settings.projects.findIndex((p) => p.id === a.project) + 1 : 0
+    return a.project ? this.floors.findIndex((p) => p.id === a.project) + 1 : 0
+  }
+
+  // ---------- paired computers ----------
+
+  /** The paired computers and how each connection goes. */
+  get remote(): RemoteState {
+    return this.paired.remote
+  }
+
+  /** Every floor the elevator serves above the ground: this computer's, then the paired computers'. */
+  get floors(): FloorView[] {
+    return this.paired.floors(this.settings.projects)
+  }
+
+  /** The computer an agent, a request or a floor is from; undefined = this one. */
+  peerOf(id: string | undefined): FloorPeer | undefined {
+    const from = id === undefined ? null : fromPeerId(id)
+    return from ? this.paired.peer(from.peer) : undefined
+  }
+
+  /** Squads of this computer and of the paired ones. */
+  get everySquad(): SquadInfo[] {
+    return [...this.squads, ...this.paired.squads()]
+  }
+
+  /** An agent of this computer or of a paired one. */
+  person(id: string): AgentSummary | undefined {
+    return this.agents.get(id) ?? this.paired.person(id)
+  }
+
+  /** Everyone the map shows. Whatever counts, pays or answers uses `agents`. */
+  *everyone(): Generator<AgentSummary> {
+    yield* this.agents.values()
+    yield* this.paired.agents()
+  }
+
+  /** What an agent of a paired computer waits for. Answered from here when a request brings its `ask`. */
+  farItems(agentId: string): { requests: RemoteRequest[]; results: RemoteResult[] } {
+    return this.paired.items(agentId)
   }
 
   get inboxCount(): number {
-    return this.permissions.size + this.results.size
+    const far = this.paired.waiting()
+    return this.permissions.size + this.results.size + far.requests.length + far.results.length
   }
 }

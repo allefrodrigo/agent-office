@@ -1,0 +1,168 @@
+/* Estúdio on the phone: the flow fills the screen; run and close on top, the tools as icons below.
+   An open tool is a sheet from the bottom, one at a time (studio/widget.ts). */
+
+/* the finger drags the canvas and the nodes, not the page (a tablet too) */
+body.mobile :is(.st-canvas, .st-node-head, .st-port) {
+  touch-action: none;
+}
+
+body.phone .st-box {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+  inset: 0;
+  padding: calc(var(--safe-t) + 8px) 8px calc(var(--safe-b) + 8px);
+  border: 0;
+  border-radius: 0;
+}
+
+body.phone .st-dock {
+  display: contents;
+}
+
+/* over the canvas, which is positioned */
+body.phone .st-w {
+  position: relative;
+  z-index: 1;
+}
+
+/* ---------- on top: the flow, run, gallery, folder, close ---------- */
+
+body.phone .st-w-fluxos.mini {
+  grid-row: 1;
+  grid-column: 1 / 3;
+  min-width: 0;
+}
+
+body.phone .st-w-fluxos .st-w-pill-name {
+  display: none;
+}
+
+body.phone .st-w-fluxos .st-w-sum::before {
+  display: none;
+}
+
+body.phone .st-dock-row {
+  z-index: 1;
+  grid-row: 1;
+  grid-column: 3 / 7;
+  justify-content: flex-end;
+}
+
+body.phone .st-w-bar .icon-btn,
+body.phone .st-w-execucao .btn {
+  width: 42px;
+  height: 42px;
+  min-height: 0;
+  padding: 0;
+}
+
+/* run while it is still, stop while it runs */
+body.phone .st-w-execucao .btn {
+  justify-content: center;
+  gap: 0;
+  font-size: 0;
+}
+
+body.phone .st-w-execucao :is(.btn:disabled, .st-run-status, .st-w-min) {
+  display: none;
+}
+
+/* ---------- below: the tools ---------- */
+
+body.phone .st-w.mini:not(.st-w-fluxos) {
+  grid-row: 3;
+  justify-self: center;
+  border-radius: 50%;
+}
+
+body.phone .st-w .st-w-pill {
+  height: 50px;
+  padding: 0 14px;
+}
+
+body.phone .st-w:not(.st-w-fluxos) .st-w-pill {
+  position: relative;
+  justify-content: center;
+  width: 50px;
+  padding: 0;
+}
+
+body.phone .st-w:not(.st-w-fluxos) .st-w-pill-name {
+  display: none;
+}
+
+body.phone .st-w .st-w-pill svg {
+  width: 20px;
+  height: 20px;
+}
+
+/* only the dot that asks for something */
+body.phone .st-w:not(.st-w-fluxos) .st-w-sum {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  width: 9px;
+  height: 9px;
+  font-size: 0;
+}
+
+body.phone .st-w:not(.st-w-fluxos) .st-w-sum:not(.warn, .bad, .busy) {
+  display: none;
+}
+
+/* two fingers zoom: of the zoom bar, only "fit everything" stays */
+body.phone .st-w-navegacao {
+  grid-row: 3;
+  grid-column: 6;
+  justify-self: center;
+  width: 50px;
+  height: 50px;
+  padding: 3px;
+  border-radius: 50%;
+}
+
+body.phone .st-w-navegacao :is(.icon-btn:not(:last-child), .st-zoom-label, .st-w-min) {
+  display: none;
+}
+
+/* ---------- an open tool ---------- */
+
+body.phone .st-w-panel:not(.mini) {
+  position: absolute;
+  right: 8px;
+  bottom: calc(var(--safe-b) + 8px);
+  left: 8px;
+  z-index: 5;
+  width: auto;
+  max-width: none;
+  max-height: 72%;
+}
+
+body.phone .st-w-panel .st-w-body {
+  max-height: none;
+  overscroll-behavior: contain;
+}
+
+body.phone .st-w-head {
+  min-height: 52px;
+}
+
+body.phone .st-w-head .icon-btn {
+  width: 42px;
+  height: 42px;
+}
+
+body.phone .st-w-nos .st-palette {
+  width: auto;
+}
+
+body.phone .st-pal-item {
+  min-height: 48px;
+}
+
+/* thicker than the line it draws, for the fingertip */
+body.phone .st-wire-hit {
+  stroke-width: 28;
+}

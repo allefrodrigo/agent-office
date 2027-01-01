@@ -1,6 +1,7 @@
 import { autoStop, bandEdges, insertDictation, SETTLE_MS, SILENCE_STOP_MS, VOICE_MAX_SECONDS } from '@shared/voice'
 import { h, icon } from './dom'
 import { cleanError } from './modals/common'
+import { inBrowser, onPhone } from './phone'
 
 /** Held at least this long, the button works as push-to-talk: letting go stops. A quicker click toggles. */
 const HOLD_MS = 350
@@ -176,7 +177,8 @@ export class MicButton {
     // Holding the button is the player saying when to stop.
     const auto = this.holding ? null : autoStop(now, this.startedAt, this.heardAt)
     if (auto) return this.stop(auto)
-    this.meta.textContent = this.holding ? `${clock(s)} · Esc cancela` : `${clock(s)} · ${SILENCE_STOP_MS / 1000} s de silêncio encerra · Esc cancela`
+    // The phone has an X in place of Esc.
+    this.meta.textContent = [clock(s), this.holding ? '' : `${SILENCE_STOP_MS / 1000} s de silêncio encerra`, onPhone() ? '' : 'Esc cancela'].filter(Boolean).join(' · ')
   }
 
   /** Esc while recording throws the take away (and does not close the panel behind). */
@@ -323,7 +325,9 @@ function clock(s: number): string {
 export function micError(err: unknown): string {
   const name = err instanceof DOMException ? err.name : err instanceof Error ? err.message : ''
   if (name === 'mic-denied' || name === 'NotAllowedError')
-    return 'O microfone está bloqueado para o Agent Office. Libere em Ajustes do Sistema › Privacidade e Segurança › Microfone e tente de novo.'
+    return inBrowser()
+      ? 'O microfone está bloqueado para esta página. Libere nos ajustes do site, no navegador do celular, e tente de novo.'
+      : 'O microfone está bloqueado para o Agent Office. Libere em Ajustes do Sistema › Privacidade e Segurança › Microfone e tente de novo.'
   if (name === 'NotFoundError') return 'Não achei nenhum microfone. Conecte um e tente de novo.'
   if (name === 'NotReadableError') return 'Outro app está usando o microfone. Feche-o e tente de novo.'
   return `Não consegui abrir o microfone: ${cleanError(err)}`

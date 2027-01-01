@@ -1,9 +1,12 @@
 import { canAddFloor } from '@shared/projects'
 import type { AgentStatus, AgentSummary } from '@shared/types'
+import type { SettingsTab } from '../modals'
 import type { State } from '../../state'
 import { DEFAULT_BRAND } from '../../world/brand'
+import { isPeerId } from '@shared/remote'
 import { arrowList, asDialog, keepFocus, rove } from '../a11y'
 import { accountChip } from '../accounts'
+import { farFloorLabel, LINK } from '../computers/text'
 import { formatCost, h, icon, timeAgo } from '../dom'
 import { memoryLevel } from '@shared/economy'
 import { branchChip, helpersChip, tokensLabel, warnTokens } from '../panel'
@@ -15,8 +18,8 @@ export interface HudActions {
   openAgent(id: string): void
   focusAgent(id: string): void
   openItem(agentId: string, itemId: string): void
-  /** Configurações; `'bridge'` opens it scrolled to the terminal sessions. */
-  settings(section?: 'bridge'): void
+  /** Configurações, on a tab (missing = the one of the last time). */
+  settings(tab?: SettingsTab): void
   goHome(): void
   zoom(delta: number): void
   /** Modo noturno on or off; returns the new state. */
@@ -29,6 +32,8 @@ export interface HudActions {
   goFloor(n: number): void
   /** Add a floor for a project folder. */
   newFloor(): void
+  /** Computadores: the paired ones. */
+  computers(): void
   /** Claude accounts: logins and which floor uses which. */
   accounts(): void
   /** Relatórios: spend by project, from the cost book. */
@@ -88,6 +93,7 @@ export class Hud {
   private inbox: HTMLDivElement
   /** Amber dot on the gear while the terminal bridge is installed but not listening. */
   private gearAlert: HTMLSpanElement
+  private phoneBtn: HTMLButtonElement
   private gearBtn: HTMLButtonElement
   private dockName: HTMLSpanElement
   private dockPortrait: HTMLSpanElement
@@ -146,8 +152,9 @@ export class Hud {
     this.inboxBadge = h('span', { class: 'badge hidden' })
     this.inboxBtn = h('button', { class: 'dock-btn', 'data-tour': 'inbox', title: 'Caixa de entrada (I)', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', onclick: () => this.toggleInbox() }, icon('inbox'), this.inboxBadge)
     this.gearAlert = h('span', { class: 'dock-alert hidden' })
-    this.gearBtn = h('button', { class: 'dock-btn', title: 'Configurações', onclick: () => actions.settings(this.bridgeFailing() ? 'bridge' : undefined) }, icon('gear'), this.gearAlert)
+    this.gearBtn = h('button', { class: 'dock-btn', title: 'Configurações', onclick: () => actions.settings(this.bridgeFailing() ? 'agents' : undefined) }, icon('gear'), this.gearAlert)
     this.boardBadge = h('span', { class: 'badge badge-review hidden' })
+    this.phoneBtn = h('button', { class: 'dock-phone', onclick: () => actions.settings('mobile') }, icon('phone', 16))
     this.boardBtn = h('button', { class: 'dock-btn', 'data-tour': 'board', title: 'Quadro de tickets (T)', onclick: () => actions.board() }, icon('kanban'), this.boardBadge)
     this.dockName = h('span', { class: 'dock-name' })
     this.dockPortrait = h('span', { class: 'dock-portrait' })
@@ -176,6 +183,7 @@ export class Hud {
       h('button', { title: 'Aproximar', onclick: () => actions.zoom(1) }, icon('zoomIn', 16)),
       h('button', { title: 'Afastar', onclick: () => actions.zoom(-1) }, icon('zoomOut', 16)),
       this.nightBtn,
+      this.phoneBtn,
     )
     this.floorsEl = h('div', { class: 'floors card', 'data-tour': 'floors' })
     // Toasts and the radio card stack above the elevator panel, which grows with every floor.
@@ -220,10 +228,17 @@ export class Hud {
     this.stats.textContent = agents.length
       ? `${working} trabalhando${waiting ? ` · ${waiting} esperando você` : ''}`
       : 'Nenhum agente ainda'
-    this.rosterCount.textContent = String(agents.length)
-    this.roster.classList.toggle('hidden', agents.length === 0)
+    const far = this.farGroups()
+    const total = agents.length + far.reduce((n, g) => n + g.agents.length, 0)
+    this.rosterCount.textContent = String(total)
+    this.roster.classList.toggle('hidden', total === 0)
 
-    keepFocus(this.rosterList, () => this.rosterList.replaceChildren(...agents.map((a) => this.rosterRow(a))))
+    keepFocus(this.rosterList, () =>
+      this.rosterList.replaceChildren(
+        ...agents.map((a) => this.rosterRow(a)),
+        ...far.flatMap((g) => [h('div', { class: 'roster-group' }, h('span', { class: 'dot', style: `background:${g.color}` }), g.name), ...g.agents.map((a) => this.farRow(a))]),
+      ),
+    )
     const rows = [...this.rosterList.querySelectorAll<HTMLElement>('.roster-row')]
     const active = rows.findIndex((r) => r.dataset.focusKey === this.rosterActive)
     rove(rows, Math.max(0, active))
@@ -238,6 +253,10 @@ export class Hud {
     this.boardBtn.title = review ? `Quadro de tickets (T): ${review} esperando revisão` : 'Quadro de tickets (T)'
     const failing = this.bridgeFailing()
     this.gearAlert.classList.toggle('hidden', !failing)
+    const online = this.state.mobile.phones.filter((p) => p.online)
+    this.phoneBtn.classList.toggle('on', online.length > 0)
+    this.phoneBtn.title = online.length ? `Celular conectado: ${online.map((p) => p.name).join(', ')}` : 'Abrir o escritório no celular'
+    this.phoneBtn.setAttribute('aria-label', this.phoneBtn.title)
     this.gearBtn.title = failing ? 'Ponte do terminal com erro: abra Configurações' : 'Configurações'
     this.dockName.textContent = this.state.settings.playerName
     this.dockPortrait.replaceChildren(portrait(this.state.settings.playerLook, 26))
@@ -253,16 +272,43 @@ export class Hud {
     this.renderFloors()
   }
 
+  /** The agents of each paired computer, in the roster's order. */
+  private farGroups(): { name: string; color: string; agents: AgentSummary[] }[] {
+    const out: { name: string; color: string; agents: AgentSummary[] }[] = []
+    for (const p of this.state.remote.peers) {
+      const agents = this.state.paired.agentsOf(p.id)
+      if (!agents.length) continue
+      const rank = (a: AgentSummary) => rosterRank(a, this.farPending(a.id))
+      out.push({ name: p.name, color: this.state.paired.peer(p.id)!.color, agents: [...agents].sort((a, b) => rank(a) - rank(b) || a.desk - b.desk) })
+    }
+    return out
+  }
+
+  private farPending(agentId: string): boolean {
+    const items = this.state.farItems(agentId)
+    return items.requests.length + items.results.length > 0
+  }
+
   /** Agents busy or waiting on a floor: each one on its project's floor, or downstairs. */
   private floorActivity(n: number): { count: number; waiting: boolean } {
     let count = 0
     let waiting = false
+    const floorId = this.state.floors[n - 1]?.id
+    if (isPeerId(floorId)) {
+      for (const a of this.state.everyone()) {
+        if (a.project !== floorId) continue
+        const pending = this.farPending(a.id) || a.status === 'waiting'
+        if (pending || a.status === 'working' || a.status === 'starting' || a.subagents?.length) count++
+        waiting ||= pending
+      }
+      return { count, waiting }
+    }
     for (const a of this.state.agents.values()) {
       const items = this.state.itemsFor(a.id)
       const pending = items.permissions.length + items.results.length > 0 || a.status === 'waiting'
       // A project agent with something for you takes the elevator to wherever you are.
       const home = this.state.floorOf(a)
-      const floor = home > 0 && pending ? this.floor : home
+      const floor = home > 0 && pending && !this.state.floors[this.floor - 1]?.peer ? this.floor : home
       if (floor !== n) continue
       if (pending || a.status === 'working' || a.status === 'starting' || a.subagents?.length) count++
       waiting ||= pending
@@ -273,19 +319,46 @@ export class Hud {
   /** Elevator panel: one button per floor, top floor first, with a badge for activity elsewhere. */
   private renderFloors(): void {
     const names = this.floorNames
-    const rows = names
-      .map((name, n) => {
+    const groups = new Map<string, HTMLElement[]>()
+    const floors = this.state.floors
+    names.forEach((name, n) => {
         const act = this.floorActivity(n)
         const badge = n !== this.floor && act.count ? h('span', { class: `badge${act.waiting ? '' : ' badge-review'}`, title: act.waiting ? 'Alguém esperando você neste andar' : 'Agentes trabalhando neste andar' }, String(act.count)) : null
-        return h(
+        const f = floors[n - 1]
+        const peer = f?.peer
+        const siblings = peer ? floors.filter((x) => x.peer?.id === peer.id).map((x) => x.id) : []
+        const row = h(
           'button',
-          { class: `floor-btn${n === this.floor ? ' on' : ''}${badge && act.waiting ? ' pulse' : ''}`, title: n === this.floor ? `Você está no ${name}` : `Ir para ${name} pelo elevador`, onclick: () => this.actions.goFloor(n) },
-          h('span', { class: 'floor-num' }, n === 0 ? 'T' : String(n)),
+          {
+            class: `floor-btn${peer ? ' floor-far' : ''}${n === this.floor ? ' on' : ''}${badge && act.waiting ? ' pulse' : ''}`,
+            ...(peer ? { style: `--peer:${peer.color}` } : {}),
+            title: n === this.floor ? `Você está no ${name}` : peer ? `Ver ${name}, em ${peer.name}` : `Ir para ${name} pelo elevador`,
+            onclick: () => this.actions.goFloor(n),
+          },
+          h('span', { class: 'floor-num' }, n === 0 ? 'T' : peer ? farFloorLabel(f.id, siblings) : String(n)),
           h('span', { class: 'floor-name' }, name),
           badge,
         )
+        const at = peer?.id ?? ''
+        groups.set(at, [row, ...(groups.get(at) ?? [])])
       })
-      .reverse()
+    // Paired computers on top, each under its name and connection; this one at the bottom, by the ground.
+    const peers = this.state.remote.peers.filter((p) => p.watch || groups.has(p.id))
+    const rows = peers.flatMap((p) => {
+      const link = LINK[p.link]
+      return [
+        h(
+          'button',
+          { class: 'floors-group', style: `--peer:${this.state.paired.peer(p.id)?.color}`, title: link.help ?? `${p.name}: ${link.label.toLowerCase()}. Clique para gerenciar os computadores.`, onclick: () => this.actions.computers() },
+          h('span', { class: `dot dot-${link.dot}` }),
+          h('span', { class: 'floors-group-name' }, p.name),
+          p.link === 'online' ? null : h('small', {}, link.label),
+        ),
+        ...(groups.get(p.id) ?? []),
+      ]
+    })
+    if (peers.length) rows.push(h('div', { class: 'floors-group' }, h('span', { class: 'floors-group-name' }, 'Este computador')))
+    rows.push(...(groups.get('') ?? []))
     const add = canAddFloor(this.state.settings.projects)
       ? h('button', { class: 'floor-btn floor-add', title: 'Um andar para um projeto: quem você contrata ou chama lá trabalha na pasta dele. Com o ChatGPT (Codex) conectado, todo andar tem seu estúdio criativo.', onclick: () => this.actions.newFloor() }, h('span', { class: 'floor-num' }, icon('plus', 12)), h('span', { class: 'floor-name' }, 'Novo andar'))
       : null
@@ -330,6 +403,37 @@ export class Hud {
         this.actions.goFloor(n)
       },
     }, h('span', { class: 'chip-floor-num' }, String(n)), h('span', { class: 'chip-floor-name' }, p.name))
+  }
+
+  /** An agent of a paired computer: same row, no cost. What it waits for is answered here when this computer commands it. */
+  private farRow(a: AgentSummary): HTMLElement {
+    const peer = this.state.peerOf(a.id)!
+    const { requests, results } = this.state.farItems(a.id)
+    const waits = requests.length > 0 || a.status === 'waiting'
+    const mine = requests.filter((r) => r.ask).length
+    const activity = mine ? 'Esperando sua decisão' : waits ? `Espera resposta em ${peer.name}` : results.length ? 'Terminou' : a.activity
+    const floor = this.state.floorOf(a)
+    const name = this.state.floors[floor - 1]?.name
+    const open = () => this.actions.openAgent(a.id)
+    const row = h(
+      'div',
+      { class: `roster-row status-${a.status}${waits ? ' has-pending' : ''}`, role: 'listitem', tabindex: -1, 'data-focus-key': a.id, 'aria-label': `${a.name}, em ${peer.name}, ${STATUS_LABEL[a.status].toLowerCase()}: ${activity}`, onclick: open },
+      portrait(a.look, 34),
+      h(
+        'div',
+        { class: 'roster-main' },
+        h('div', { class: 'roster-name' }, h('span', { class: `dot dot-${a.status}` }), h('span', { class: 'name' }, a.name), helpersChip(a, true), name ? h('span', { class: 'chip chip-peer', style: `--peer:${peer.color}` }, name) : null),
+        h('div', { class: 'roster-activity' }, h('span', { class: 'roster-activity-text' }, activity)),
+      ),
+      h('div', { class: 'roster-side' }, mine ? h('span', { class: 'badge' }, String(mine)) : null, h('button', { class: 'icon-btn', title: 'Ver no mapa', onclick: (e: Event) => (e.stopPropagation(), this.actions.focusAgent(a.id)) }, icon('eye', 15))),
+    )
+    row.addEventListener('keydown', (e) => {
+      if (e.target !== row || (e.key !== 'Enter' && e.key !== ' ')) return
+      e.preventDefault()
+      e.stopPropagation()
+      open()
+    })
+    return row
   }
 
   private rosterRow(a: AgentSummary): HTMLElement {
@@ -394,6 +498,14 @@ export class Hud {
     this.actions.backstage()
   }
 
+  openResume(): void {
+    this.actions.resume()
+  }
+
+  openAbout(): void {
+    this.actions.about()
+  }
+
   /** Shows the night button's state: the icon is what a click does next. */
   setNight(on: boolean): void {
     this.nightBtn.replaceChildren(icon(on ? 'sun' : 'moon', 16))
@@ -447,6 +559,23 @@ export class Hud {
         ),
       )
     }
+    const far = this.state.paired.waiting()
+    const farRow = (id: string, agentId: string, chip: HTMLElement, text: string, t: number) => {
+      const a = this.state.person(agentId)
+      const peer = this.state.peerOf(agentId)
+      if (!a || !peer) return
+      rows.push(
+        h(
+          'button',
+          { class: 'inbox-row', 'data-focus-key': id, onclick: () => this.pickFar(agentId) },
+          portrait(a.look, 30),
+          h('div', { class: 'inbox-main' }, h('div', { class: 'inbox-name' }, a.name, chip, h('span', { class: 'chip chip-peer', style: `--peer:${peer.color}` }, peer.name)), h('div', { class: 'inbox-text' }, text)),
+          h('span', { class: 'inbox-time' }, timeAgo(t)),
+        ),
+      )
+    }
+    for (const r of far.requests) farRow(r.id, r.agentId, h('span', { class: 'chip chip-wait' }, r.kind === 'question' ? 'pergunta' : r.kind === 'plan' ? 'plano' : 'permissão'), r.title, r.createdAt)
+    for (const r of far.results) farRow(r.id, r.agentId, h('span', { class: r.isError ? 'chip chip-err' : 'chip chip-done' }, r.isError ? 'erro' : 'resultado'), r.text.slice(0, 90), r.createdAt)
     keepFocus(this.inbox, () =>
       this.inbox.replaceChildren(
         h('div', { class: 'inbox-head' }, 'Caixa de entrada'),
@@ -456,6 +585,13 @@ export class Hud {
     const all = [...this.inbox.querySelectorAll<HTMLElement>('.inbox-row')]
     const at = all.indexOf(document.activeElement as HTMLElement)
     rove(all, Math.max(0, at))
+  }
+
+  /** An item of a paired computer: its agent's window has everything to answer it. */
+  private pickFar(agentId: string): void {
+    if (this.inbox.contains(document.activeElement)) this.inboxBtn.focus()
+    this.hideInbox()
+    this.actions.openAgent(agentId)
   }
 
   private pick(agentId: string, itemId: string): void {

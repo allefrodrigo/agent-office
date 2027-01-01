@@ -4,6 +4,7 @@ import { box, cylinder, panel } from './kit'
 import { glow } from './night'
 import { LoopScreen } from './screens'
 import { animated, px } from './pixel-tag'
+import { SCREENS, setupOf, STAND, TOP } from './desk-setups'
 
 // A sit-stand desk with someone's setup on it and an ergonomic chair. Each desk number gets its
 // own setup: one monitor, two, an ultrawide, a laptop beside a monitor, or a monitor turned on
@@ -11,10 +12,7 @@ import { animated, px } from './pixel-tag'
 // reads as one piece. Centered on the desk, front (+z) toward the chair.
 
 const DARK = '#2b2d3a'
-const TOP = 0.76
 
-type Setup = 'single' | 'dual' | 'ultrawide' | 'laptop' | 'portrait'
-const SETUPS: Setup[] = ['dual', 'single', 'ultrawide', 'laptop', 'portrait', 'dual', 'single', 'laptop', 'ultrawide', 'portrait']
 const MATS = ['#3d4a6b', '#2f8f83', '#6c5ce7', '#d35454', '#2d3436']
 const CODE = ['#82aaff', '#c792ea', '#c3e88d', '#ffcb6b', '#89ddff', '#f78c6c']
 
@@ -39,8 +37,8 @@ function screenOn(g: THREE.Group, tex: THREE.Texture, w: number, h: number, x: n
   const m = new THREE.Group()
   box(m, 0.26, 0.02, 0.16, DARK, 0, 0, 0)
   box(m, 0.04, 0.16, 0.04, DARK, 0, 0.02, -0.02)
-  box(m, w, h, 0.045, DARK, 0, 0.16, 0)
-  panel(m, w - 0.06, h - 0.06, tex, 0, 0.16 + h / 2, 0.025)
+  box(m, w, h, 0.045, DARK, 0, STAND, 0)
+  panel(m, w - 0.06, h - 0.06, tex, 0, STAND + h / 2, 0.025)
   m.position.set(x, TOP, z)
   m.rotation.y = yaw
   g.add(px(m, 'monitor', { w, h }))
@@ -65,7 +63,7 @@ export function workstation(index: number, screen: THREE.Texture, led: THREE.Mat
     return l.texture
   }
   g.add(F.desk(2, finish))
-  const setup = SETUPS[index % SETUPS.length]
+  const setup = setupOf(index)
 
   // mouse mat and keyboard in front of whatever screen is there
   box(g, 0.78, 0.008, 0.3, MATS[index % MATS.length], 0.05, TOP, 0.18, false)
@@ -74,34 +72,17 @@ export function workstation(index: number, screen: THREE.Texture, led: THREE.Mat
   g.add(kb)
   px(box(g, 0.06, 0.025, 0.09, '#e7eaf0', 0.36, TOP + 0.01, 0.2, false), 'mouse')
 
-  switch (setup) {
-    case 'single':
-      screenOn(g, screen, 0.95, 0.55, 0, -0.22)
-      break
-    case 'dual':
-      screenOn(g, screen, 0.82, 0.48, -0.38, -0.2, 0.18)
-      screenOn(g, second(), 0.82, 0.48, 0.44, -0.2, -0.22)
-      break
-    case 'ultrawide':
-      screenOn(g, screen, 1.45, 0.48, 0, -0.24)
-      break
-    case 'laptop': {
-      screenOn(g, screen, 0.82, 0.48, -0.25, -0.22, 0.08)
-      // laptop on a stand, angled toward the chair
-      const stand = new THREE.Group()
-      box(stand, 0.34, 0.1, 0.26, '#b2bec3', 0, 0, 0)
-      const lap = F.laptop('#d0d4dc')
-      lap.position.y = 0.1
-      stand.add(lap)
-      stand.position.set(0.68, TOP, -0.12)
-      stand.rotation.y = -0.45
-      g.add(stand)
-      break
-    }
-    case 'portrait':
-      screenOn(g, screen, 0.82, 0.48, -0.3, -0.22, 0.1)
-      screenOn(g, second(), 0.36, 0.62, 0.55, -0.18, -0.3)
-      break
+  for (const m of SCREENS[setup]) screenOn(g, m.extra ? second() : screen, m.w, m.h, m.x, m.z, m.yaw)
+  if (setup === 'laptop') {
+    // laptop on a stand, angled toward the chair
+    const stand = new THREE.Group()
+    box(stand, 0.34, 0.1, 0.26, '#b2bec3', 0, 0, 0)
+    const lap = F.laptop('#d0d4dc')
+    lap.position.y = 0.1
+    stand.add(lap)
+    stand.position.set(0.68, TOP, -0.12)
+    stand.rotation.y = -0.45
+    g.add(stand)
   }
 
   // a personal touch on the free corner

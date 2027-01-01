@@ -1,4 +1,4 @@
-import { app, dialog, ipcMain } from 'electron'
+import { app, ipcMain } from 'electron'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { CodexUsage } from '@shared/creative'
@@ -11,6 +11,7 @@ import { forgetKey, storeKey, useKeyFile, voices } from '../creative/elevenlabs'
 import { cancelCodexLogin, codexLogin, codexLogout, creativeStatus } from '../creative/tools'
 import { accountEnv } from '../accounts'
 import { log } from '../log'
+import { openPaths } from '../native'
 import { idSchema, parse } from '../validate'
 import type { IpcContext } from './context'
 
@@ -79,12 +80,11 @@ export function registerCreativeIpc(ctx: IpcContext): void {
     const both = kind === 'media'
     const videos = { name: 'Vídeos', extensions: ['mp4', 'mov', 'm4v', 'webm'] }
     const images = { name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }
-    const r = await dialog.showOpenDialog(win()!, {
+    return openPaths(win(), {
       title: both ? 'Escolha imagens ou vídeos' : video ? 'Escolha o vídeo' : 'Escolha as imagens',
       properties: both || (!video && multi === true) ? ['openFile', 'multiSelections'] : ['openFile'],
       filters: both ? [{ name: 'Imagens e vídeos', extensions: [...images.extensions, ...videos.extensions] }] : [video ? videos : images],
     })
-    return r.canceled ? [] : r.filePaths
   })
 
   ipcMain.handle('office:runCreative', async (_e, raw: unknown) => {

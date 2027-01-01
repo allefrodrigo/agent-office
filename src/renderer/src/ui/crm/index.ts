@@ -5,6 +5,7 @@ import type { State } from '../../state'
 import { modalA11y } from '../a11y'
 import { h, icon } from '../dom'
 import { confirmDialog } from '../modals'
+import { onPhone } from '../phone'
 import { whatsappChip } from './connect'
 import { ConversationsView } from './conversations'
 import { closeCustomerCard, openCustomerCard, refreshCustomerCard } from './customer-card'
@@ -149,7 +150,8 @@ function openCrmScreen(root: HTMLElement, state: State, opts: CrmOptions, detail
 
   modalA11y(el, box, title)
   root.append(el)
-  opts.toastHost?.(toastSlot)
+  // The phone's bar has no free space: there they stay where the office shows them.
+  if (!onPhone()) opts.toastHost?.(toastSlot)
 
   // ---------- tabs ----------
   function renderTabs(): void {

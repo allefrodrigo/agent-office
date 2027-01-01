@@ -1,10 +1,17 @@
 import * as THREE from 'three'
 import * as L from '../world/layout'
-import { GameMeetings } from './meetings'
+import { GameComputers } from './computers'
 import { SKULL_HOME, type Point } from './types'
 
-/** Camera and input: keys, drag to pan, wheel to zoom, clicks and the hover outline. */
-export abstract class GameInput extends GameMeetings {
+/** How far a press may move and still be a click: a finger is less steady than a mouse. */
+const SLOP = { mouse: 5, touch: 12 }
+
+/** Camera and input: keys, drag to pan, wheel or two fingers to zoom, clicks and the hover outline. */
+export abstract class GameInput extends GameComputers {
+  /** Fingers on the map, and the pinch of the first two. */
+  private fingers = new Map<number, Point>()
+  private pinch: { gap: number; zoom: number; x: number; y: number } | null = null
+
   // ---------- input ----------
 
   protected bindInput(el: HTMLElement): void {
@@ -29,14 +36,21 @@ export abstract class GameInput extends GameMeetings {
 
     el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('pointerdown', (e) => {
-      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button }
       el.setPointerCapture(e.pointerId)
+      if (e.pointerType === 'touch') {
+        this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+        if (this.fingers.size > 1) return this.startPinch()
+      }
+      this.dragging = { x: e.clientX, y: e.clientY, moved: false, button: e.button }
     })
     el.addEventListener('pointermove', (e) => {
+      const touch = e.pointerType === 'touch'
+      if (this.fingers.has(e.pointerId)) this.fingers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.pinch) return this.movePinch()
       if (this.dragging) {
         const dx = e.clientX - this.dragging.x
         const dy = e.clientY - this.dragging.y
-        if (this.dragging.moved || Math.hypot(dx, dy) > 5) {
+        if (this.dragging.moved || Math.hypot(dx, dy) > (touch ? SLOP.touch : SLOP.mouse)) {
           this.dragging.moved = true
           this.follow = false
           this.watch = null
@@ -45,15 +59,29 @@ export abstract class GameInput extends GameMeetings {
           this.dragging.y = e.clientY
         }
       }
-      this.updateHover(e.clientX, e.clientY)
+      // A finger does not hover: the outline would stay where it last was.
+      if (!touch) this.updateHover(e.clientX, e.clientY)
+    })
+    const lift = (e: PointerEvent) => {
+      this.fingers.delete(e.pointerId)
+      // The finger left after a pinch neither drags nor clicks.
+      if (this.fingers.size < 2) this.pinch = null
+    }
+    el.addEventListener('pointercancel', (e) => {
+      lift(e)
+      this.dragging = null
     })
     el.addEventListener('pointerup', (e) => {
+      lift(e)
       const d = this.dragging
       this.dragging = null
       if (!d || d.moved || d.button !== 0) return
       this.click(e.clientX, e.clientY)
     })
-    el.addEventListener('pointerleave', () => (this.hover.visible = false))
+    el.addEventListener('pointerleave', () => {
+      this.hover.visible = false
+      this.hoverMonitor(null)
+    })
     el.addEventListener(
       'wheel',
       (e) => {
@@ -66,6 +94,27 @@ export abstract class GameInput extends GameMeetings {
       },
       { passive: false },
     )
+  }
+
+  private twoFingers(): { gap: number; x: number; y: number } {
+    const [a, b] = [...this.fingers.values()]
+    return { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+  }
+
+  private startPinch(): void {
+    this.dragging = null
+    this.pinch = { ...this.twoFingers(), zoom: this.engine.zoom }
+  }
+
+  private movePinch(): void {
+    const p = this.pinch!
+    const now = this.twoFingers()
+    this.follow = false
+    this.watch = null
+    this.engine.pan(now.x - p.x, now.y - p.y)
+    this.engine.zoomTo((p.zoom * now.gap) / p.gap, now.x, now.y)
+    p.x = now.x
+    p.y = now.y
   }
 
   /** Helpers answer with their parent's id, plus their own in `helper`. */
@@ -112,6 +161,11 @@ export abstract class GameInput extends GameMeetings {
       this.hooks.onAgentClick(hit.id, hit.helper)
       return
     }
+    const desk = this.monitorAt(x, y)
+    if (desk) {
+      this.hooks.onMonitor(desk)
+      return
+    }
     const p = this.engine.pickFloor(x, y)
     if (!p) return
     const tile: [number, number] = [Math.floor(p.x), Math.floor(p.z)]
@@ -123,9 +177,9 @@ export abstract class GameInput extends GameMeetings {
     return this.player.floor === 0 && this.engine.pick(x, y, [this.office.tv.group]).length > 0
   }
 
-  /** Every floor has one, in your office or the Diretoria. */
+  /** Every floor of this computer has one, in your office or the Diretoria. */
   protected onRoutinesBoard(x: number, y: number): boolean {
-    return this.engine.pick(x, y, [this.floorOf(this.player.floor).routines.group]).length > 0
+    return !this.upperOf(this.player.floor)?.project.peer && this.engine.pick(x, y, [this.floorOf(this.player.floor).routines.group]).length > 0
   }
 
   protected onCoffee(x: number, y: number): boolean {
@@ -154,9 +208,12 @@ export abstract class GameInput extends GameMeetings {
   protected updateHover(x: number, y: number): void {
     const p = this.engine.pickFloor(x, y)
     const grid = this.floorOf(this.player.floor).grid
-    if (!p || !grid.inside(Math.floor(p.x), Math.floor(p.z)) || this.agentAt(x, y)) {
+    const agent = this.agentAt(x, y)
+    const desk = agent ? null : this.monitorAt(x, y)
+    this.hoverMonitor(desk)
+    if (!p || agent || desk || !grid.inside(Math.floor(p.x), Math.floor(p.z))) {
       this.hover.visible = false
-      document.body.style.cursor = this.agentAt(x, y) ? 'pointer' : ''
+      document.body.style.cursor = agent || desk ? 'pointer' : ''
       return
     }
     if (this.onTv(x, y) || this.onSkull(x, y) || this.onRoutinesBoard(x, y) || this.onCoffee(x, y)) {
@@ -209,6 +266,15 @@ export abstract class GameInput extends GameMeetings {
   spotOnPage(id: string): Point | null {
     const p = this.player.floor === 0 ? this.tourSpot(id) : null
     return p ? this.engine.project(p) : null
+  }
+
+  /** The phone opens over the middle of the floor, one step closer than the whole of it: the tags need the room. */
+  overview(): void {
+    this.follow = false
+    this.watch = null
+    this.engine.zoomStep(1)
+    this.engine.jumpTo(L.W / 2, L.H / 2)
+    this.wake(1500)
   }
 
   /** The camera follows the player again (the tour ended). */

@@ -96,3 +96,9 @@
   margin-top: 1px;
   color: var(--red);
 }
+
+/* only the phone shows one pane at a time (ui/phone.ts, mobile/windows.css) */
+.phone-back,
+.phone-close {
+  display: none;
+}

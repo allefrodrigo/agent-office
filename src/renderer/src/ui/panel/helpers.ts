@@ -18,6 +18,8 @@ export const MOD = navigator.userAgent.includes('Mac') ? '⌘' : 'Ctrl+'
 
 export interface PanelActions {
   goTo(id: string): void
+  /** The agent's computer, full screen (ui/computer). Missing in the mini mode, which has no room for it. */
+  seeScreen?(id: string): void
   closeTerminal(id: string): void
   /** `read`: a result opens straight on the reading screen. */
   openItem(agentId: string, itemId: string, read?: boolean): void

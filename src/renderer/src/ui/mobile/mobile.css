@@ -1,0 +1,106 @@
+/* ---------- Configurações → Celular ---------- */
+
+.mob-offer {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 20px;
+  align-items: center;
+}
+
+/* A camera needs the white around the code as much as the code. */
+.mob-qr {
+  width: 232px;
+  height: 232px;
+  padding: 14px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.mob-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mob-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+  line-height: 1.5;
+}
+
+.mob-code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.mob-code b {
+  font: 700 17px var(--mono);
+  letter-spacing: 0.06em;
+  user-select: text;
+}
+
+.mob-url {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.mob-phones {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mob-phone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.mob-phone-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.mob-phone-text b,
+.mob-phone-text small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mob-phone-text small {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+/* a phone has the office open: the dock says so */
+.dock-phone {
+  position: relative;
+}
+
+.dock-phone.on::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 8px;
+  height: 8px;
+  border: 1px solid #17183c;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+@media (max-width: 720px) {
+  .mob-offer {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+  }
+}

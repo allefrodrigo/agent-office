@@ -10,6 +10,7 @@ import { saveMarkdown } from '../export'
 import { confirmDialog, modal } from '../modals'
 import { OPEN_AGENT_EVENT, openAgentPanel } from '../meetings/office'
 import { entryView } from '../panel/entries'
+import { onPhone } from '../phone'
 import { AutomationsView, type AutomationTarget } from './automations'
 import { channelForm, deleteChannel } from './channels/form'
 import { ChannelHeader } from './channels/header'
@@ -105,7 +106,8 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   let floor = opts.currentFloor()
   let selected: string | null = null
   let mode: Mode = 'thread'
-  let side: Side = localStorage.getItem(SIDE_KEY) === 'off' ? 'off' : 'inspector'
+  // on a phone the summary would cover the thread: it opens from ⓘ
+  let side: Side = onPhone() || localStorage.getItem(SIDE_KEY) === 'off' ? 'off' : 'inspector'
   let closed = false
   let readTimer = 0
   let frame = 0
@@ -134,6 +136,8 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   const box = h('div', { class: 'chat-screen' })
   const el = h('div', { class: 'backdrop chat-backdrop' }, box)
   const ctx = { root: el, state, toast }
+  /** On a phone, the list (false) or what was opened from it (true). */
+  const front = (on: boolean) => box.classList.toggle('at-main', on)
 
   void channelStore.start()
   /** A real floor (never 'all'): where a sentence is read and a new bot lands. */
@@ -194,6 +198,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     openConnections: connectionsAll,
     screen: () => (mode === 'automations' || mode === 'connections' ? mode : null),
     openPalette: () => palette.open(),
+    close: () => void close(),
   })
   const inbox = new InboxView({
     ...ctx,
@@ -244,6 +249,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
       )
     },
     openBot: (id) => void select(id),
+    back: () => front(false),
     close: () => void close(),
   })
   const header = new ChatHeader({
@@ -258,6 +264,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     showInOffice: () => showInOffice(),
     showLog: () => void showLog(),
     exportMarkdown: () => void exportMarkdown(),
+    back: () => front(false),
     close: () => void close(),
   })
   const thread = new ThreadView({
@@ -385,6 +392,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     mode = next
     center.className = `ch-center mode-${next}`
     center.replaceChildren(...children)
+    front(true)
     syncProfile()
     renderHeader()
     sidebar.render()
@@ -521,6 +529,12 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     if (chatStore.error && !chatStore.bots.length) return showError()
     if (!chatStore.loaded) return showCenter('thread', h('div', { class: 'ch-empty' }, h('p', {}, 'Carregando os bots…')))
     if (!chatStore.bots.length) return showGallery(true)
+    // a phone starts at the list: a thread it does not show must not be marked read
+    if (onPhone()) {
+      selected = null
+      showCenter('thread')
+      return void front(false)
+    }
     const first = sortBots(botsOnFloor(chatStore.bots, floor))[0] ?? sortBots(botsOnFloor(chatStore.bots, 'all'))[0]
     if (first) return void select(first.id)
     void showInbox('all')
@@ -560,10 +574,15 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
       if (c) composer.setChannel(c)
       else composer.setBot(b)
       await thread.load(c ? threadOf(c) : (b as Bot))
-    } else sidebar.render()
+    } else {
+      sidebar.render()
+      front(true)
+      scheduleRead()
+    }
     if (closed || selected !== id) return
     if (itemId && !(await thread.reveal(itemId))) toast('Essa mensagem não está mais no fio.')
-    composer.focus()
+    // on a phone the keyboard would cover half of the thread
+    if (!onPhone()) composer.focus()
   }
 
   function discardProfile(): Promise<boolean> {
@@ -581,6 +600,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
     clearTimeout(readTimer)
     readTimer = window.setTimeout(() => {
       if (closed || mode !== 'thread' || !selected || document.visibilityState !== 'visible' || !thread.atBottom) return
+      if (onPhone() && !box.classList.contains('at-main')) return
       if (channel()) channelStore.markRead(selected)
       else chatStore.markRead(selected)
     }, READ_MS)
@@ -786,7 +806,7 @@ function openChatScreen(root: HTMLElement, state: State, opts: ChatOptions, thre
   syncProfile()
   void chatStore.start().then(async () => {
     if (closed) return
-    const target = threadId ?? localStorage.getItem(LAST_KEY)
+    const target = threadId ?? (onPhone() ? null : localStorage.getItem(LAST_KEY))
     if (!threadId && target === INBOX_ID && chatStore.bots.length) return void showInbox('all')
     // a channel's id waits for the channels; a bot's opens at once
     const on = chatStore.bot(target) ?? (target ? await findChannel(target) : undefined)

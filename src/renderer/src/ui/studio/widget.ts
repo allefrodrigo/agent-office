@@ -1,4 +1,5 @@
 import { h, icon } from '../dom'
+import { onPhone } from '../phone'
 
 // Floating widgets over the studio canvas. Each one does one job (fluxos, nós, execução, uso,
 // integrações, navegação) and can shrink to a pill that still shows its state. Whether a widget
@@ -32,7 +33,8 @@ const KEY = (id: string) => `agent-office:studio-widget:${id}`
 export function widget(o: WidgetOpts): Widget {
   const variant = o.variant ?? 'panel'
   const saved = localStorage.getItem(KEY(o.id))
-  let mini = saved ? saved === 'mini' : !!o.startMini
+  // The phone shows the flow and nothing over it until a tool is asked for.
+  let mini = variant === 'panel' && onPhone() ? true : saved ? saved === 'mini' : !!o.startMini
   const summary = h('span', { class: 'st-w-sum' })
   const body = h('div', { class: 'st-w-body' })
   const minBtn = h('button', { class: 'icon-btn st-w-min', title: `Minimizar ${o.title}`, 'aria-label': `Minimizar ${o.title}`, 'aria-expanded': 'true' }, icon('compact', 14))
@@ -50,6 +52,8 @@ export function widget(o: WidgetOpts): Widget {
   }
   const setMini = (on: boolean) => {
     if (on === mini) return
+    // One sheet at a time on the phone.
+    if (!on && onPhone()) for (const b of el.closest('.st-box')?.querySelectorAll<HTMLElement>('.st-w-panel:not(.mini) .st-w-min') ?? []) b.click()
     mini = on
     localStorage.setItem(KEY(o.id), on ? 'mini' : 'open')
     apply()

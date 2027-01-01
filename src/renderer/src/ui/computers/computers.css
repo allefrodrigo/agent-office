@@ -1,0 +1,429 @@
+/* ---------- Computadores: the tab, the remote agent card, the strips at the top ---------- */
+
+.computers {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.computers p {
+  margin: 0;
+}
+
+.peer-card {
+  border-left: 3px solid var(--peer);
+}
+
+.peer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.peer-sees {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 24px;
+}
+
+.peer-floors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px 12px;
+}
+
+.peer-floors .check {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.peer-watching {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--amber-text);
+  font-size: 12px;
+}
+
+.peer-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.peer-share summary {
+  margin-bottom: 8px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.pair-code {
+  padding: 16px 8px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 12px;
+  color: var(--text);
+  font: 700 30px/1.1 var(--mono);
+  letter-spacing: 0.06em;
+  text-align: center;
+  user-select: text;
+}
+
+.pair-guest {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(91, 156, 240, 0.5);
+  border-radius: 10px;
+  background: rgba(91, 156, 240, 0.1);
+  color: var(--text);
+}
+
+.pair-guest .icon {
+  flex: none;
+  margin-top: 2px;
+  color: #a8c8ff;
+}
+
+.code-left {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.pair-input {
+  font-family: var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pair-input::placeholder {
+  color: var(--dim);
+}
+
+.pair-note:empty {
+  display: none;
+}
+
+/* the strips */
+.remote-bar {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 760px);
+  min-width: 260px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.remote-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 12px;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.35;
+  pointer-events: auto;
+}
+
+.remote-strip .icon {
+  flex: none;
+}
+
+.remote-strip.hidden {
+  display: none;
+}
+
+.remote-there {
+  border: 1.5px solid var(--peer);
+}
+
+.remote-there .icon {
+  color: var(--peer);
+}
+
+.remote-seen {
+  border-color: rgba(245, 165, 36, 0.4);
+}
+
+.remote-seen .icon {
+  color: var(--amber-text);
+}
+
+/* the elevator, grouped by computer */
+.floors-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 6px;
+  border: 0;
+  border-left: 3px solid var(--peer, var(--line-strong));
+  border-radius: 0 6px 6px 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: left;
+}
+
+button.floors-group:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.floors-group:first-child {
+  margin-top: 0;
+}
+
+.floors-group-name {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.floors-group small {
+  margin-left: auto;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.floor-btn.floor-far .floor-num {
+  border-color: var(--peer);
+}
+
+.floor-btn.floor-far.on .floor-num {
+  background: var(--peer);
+  border-color: var(--peer);
+  color: #101320;
+}
+
+/* agents of a paired computer */
+.chip-peer {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 0 0 1px var(--peer);
+  color: var(--text);
+}
+
+.roster-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.backdrop-far .modal {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.far-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.far-card p {
+  margin: 0;
+}
+
+.far-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.far-who {
+  min-width: 0;
+}
+
+.far-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.far-line {
+  color: var(--muted);
+  font-size: 12.5px;
+}
+
+.far-activity {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.far-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.far-block ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.far-block li,
+.far-result {
+  overflow-wrap: anywhere;
+}
+
+.far-block small {
+  color: var(--muted);
+}
+
+.far-wait {
+  border-color: rgba(245, 165, 36, 0.4);
+}
+
+.far-error {
+  border-color: rgba(239, 91, 91, 0.4);
+}
+
+.far-result {
+  max-height: 260px;
+  overflow-y: auto;
+  user-select: text;
+}
+
+/* the window that also reads, talks and commands */
+.far-card .hidden {
+  display: none;
+}
+
+.backdrop-far.far-wide .modal {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, calc(100vw - 32px));
+  height: min(820px, calc(100vh - 48px));
+}
+
+.backdrop-far.far-wide .modal-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.far-wide .far-card {
+  flex: 1;
+  min-height: 0;
+}
+
+.far-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.far-items:empty,
+.far-now:empty,
+.far-tools:empty,
+.far-files:empty {
+  display: none;
+}
+
+.far-wide .far-items {
+  flex: 0 1 auto;
+  max-height: 58%;
+  overflow-y: auto;
+}
+
+.far-talk {
+  display: none;
+}
+
+.far-wide .far-talk {
+  display: flex;
+  flex: 1 1 180px;
+  flex-direction: column;
+  min-height: 140px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.far-feed {
+  flex: 1;
+  min-height: 0;
+  user-select: text;
+}
+
+/* opens the reading screen, which only shows this computer's agents */
+.far-feed .final-open {
+  display: none;
+}
+
+.far-blocked .composer-row {
+  opacity: 0.6;
+}
+
+.far-tools,
+.far-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.far-actions .chg-msg {
+  flex: 1;
+  min-width: 160px;
+}
+
+.far-ask-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.far-ask-title {
+  overflow-wrap: anywhere;
+}
+
+.far-sending {
+  opacity: 0.65;
+}
+
+.far-detail {
+  max-height: 260px;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.far-files {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.far-result.far-whole {
+  max-height: 50vh;
+}
+
+/* the player of a paired computer on the map */
+.tag-visitor .tag-pill {
+  box-shadow: inset 0 0 0 1px var(--peer);
+}

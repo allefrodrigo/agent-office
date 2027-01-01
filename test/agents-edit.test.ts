@@ -154,6 +154,19 @@ describe('editar agente', () => {
     expect((await m.duplicate(a.id)).permissionMode).toBe('default')
   })
 
+  it('conversa que recebeu ordens de outro computador volta marcada quando é chamada de novo, e limpar tira a marca', async () => {
+    const { m, id } = await hired()
+    const sessionId = m.agent(id)!.sessionId!
+    m.ledFromAfar(id)
+    m.fire(id)
+    const back = m.recall(sessionId, tmpdir(), [], { permissionMode: 'default' })
+    expect(m.agent(back.id)!.afar).toBe(true)
+    m.clearContext(back.id)
+    expect(m.agent(back.id)!.afar).toBeUndefined()
+    const other = m.recall('99999999-2222-4333-8444-555555555555', tmpdir(), [], { permissionMode: 'default' })
+    expect(m.agent(other.id)!.afar).toBeUndefined()
+  })
+
   it('quem volta do histórico mantém o id, o nome e o gasto', async () => {
     const m = new AgentManager(new Store())
     const a = m.recall('11111111-2222-4333-8444-555555555555', tmpdir(), [], { permissionMode: 'default' }, undefined, [], { id: 'velho', name: 'Ada', spentUsd: 3 })

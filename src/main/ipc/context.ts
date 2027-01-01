@@ -13,7 +13,9 @@ import type { TicketDesk } from '../delegate'
 import type { CostBook } from '../ledger'
 import type { MacJobs } from '../mac-jobs'
 import type { MeetingStore } from '../meetings/store'
+import type { MobileDesk } from '../mobile'
 import type { QuitFlow } from '../quit'
+import type { RemoteDesk } from '../remote'
 import type { RoutineScheduler } from '../routines'
 import type { StatsReader } from '../stats'
 import type { Store } from '../store'
@@ -66,6 +68,10 @@ export interface IpcContext {
   /** Reads the squads again (the floors changed) and returns them. */
   rereadSquads(): SquadInfo[]
   onBattery(): boolean
+  /** Escritórios pareados. */
+  remote: RemoteDesk
+  /** Celular: the office on the player's phone. */
+  mobile: MobileDesk
 }
 
 // Every argument from the renderer passes through validate.ts first.

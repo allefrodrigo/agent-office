@@ -22,7 +22,8 @@ export abstract class GameBase {
   readonly office: GroundFloor
   /** Project floors, 1º andar first. */
   protected uppers: Upper[] = []
-  protected uppersKey = ''
+  /** What each floor was built from; null before the first build. */
+  protected upperKeys: string[] | null = null
   /** Codex is ready: the floors have their Estúdio criativo room. */
   protected studios = false
   protected members = new Map<string, Member>()
@@ -146,7 +147,7 @@ export abstract class GameBase {
   /** Orchestrators of a floor by Diretoria desk. */
   protected directorsOn(floor: number): Map<number, AgentSummary> {
     const out = new Map<number, AgentSummary>()
-    for (const a of this.state.agents.values()) if (a.role === 'orchestrator' && this.homeFloor(a) === floor) out.set(a.desk, a)
+    for (const a of this.state.everyone()) if (a.role === 'orchestrator' && this.homeFloor(a) === floor) out.set(a.desk, a)
     return out
   }
 

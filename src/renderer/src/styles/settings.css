@@ -1,0 +1,212 @@
+/* ---------- Configurações: assuntos à esquerda, um aberto à direita ---------- */
+
+.backdrop-settings .modal {
+  width: min(880px, calc(100vw - 32px));
+  /* the same size on every tab: the list must not move under the pointer */
+  height: min(740px, calc(100vh - 60px));
+}
+
+.backdrop-settings .modal-head {
+  padding-bottom: 12px;
+}
+
+.backdrop-settings .modal-body {
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border-block: 1px solid var(--line);
+}
+
+.backdrop-settings .modal-foot {
+  padding-block: 12px;
+}
+
+.set-frame {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.set-nav {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 204px;
+  padding: 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.set-line {
+  flex: none;
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--line);
+}
+
+.set-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  font-weight: 600;
+  text-align: left;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.set-tab svg {
+  flex: none;
+}
+
+/* The smallest window of the app: the whole list still shows. */
+@media (max-height: 700px) {
+  .set-tab {
+    height: 30px;
+  }
+
+  .set-line {
+    margin-block: 3px;
+  }
+}
+
+.set-tab:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+
+.set-tab.on {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.set-tab.on svg {
+  color: var(--accent-hi);
+}
+
+.set-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--amber);
+}
+
+/* the phone puts a way back to the subjects over the open one (mobile/windows.css) */
+.set-side {
+  display: contents;
+}
+
+.set-back {
+  display: none;
+}
+
+.set-panels {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.set-panel,
+.set-sections {
+  display: flex;
+  flex-direction: column;
+}
+
+.set-panel {
+  padding: 18px 12px 24px 22px;
+}
+
+/* On its own page a section needs no frame: the title and the space do the work. */
+.set-panel > .bridge-box,
+.set-sections > .bridge-box {
+  gap: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.set-panel > .bridge-box + .bridge-box,
+.set-sections > .bridge-box + .bridge-box {
+  margin-top: 26px;
+  padding-top: 22px;
+  border-top: 1px solid var(--line);
+}
+
+.set-panel > .bridge-box > .bridge-title,
+.set-sections > .bridge-box > .bridge-title {
+  font-size: 15px;
+}
+
+.set-panel .bridge-title:has(+ .field-hint) {
+  margin-bottom: -10px;
+}
+
+.set-panel .field-hint {
+  max-width: 72ch;
+}
+
+.set-panel .floor-list {
+  gap: 14px;
+}
+
+.set-panel .meeting-floors {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.crm-settings-details,
+.crm-settings-whatsapp {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* The wardrobe fits without scrolling: each color sits beside its name. */
+.set-panel .wr-fields {
+  gap: 10px;
+}
+
+.set-panel .wr-section + .wr-section {
+  flex-direction: row;
+  align-items: center;
+}
+
+.set-panel .wr-section + .wr-section .field-label {
+  flex: none;
+  width: 62px;
+}
+
+/* The lead account and the button that makes another one lead. */
+.acct-lead {
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+/* One width for the badge and the button, so the names line up. */
+.acct-role {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  width: 132px;
+}
+
+.acct-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

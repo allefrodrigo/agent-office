@@ -20,7 +20,7 @@ export abstract class GameLounge extends GameActors {
     const spot = L.LOUNGE_SEATS[idx]
     const done = () => {
       actor.arrived = true
-      const now = this.state.agents.get(actor.id)
+      const now = this.state.person(actor.id)
       if (now) this.pose(actor, now)
     }
     if (instant) {

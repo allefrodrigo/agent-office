@@ -10,6 +10,7 @@ import type { AppInfo, BridgeStatus, CaffeineMode, QuitWait, Settings, UpdateIns
 import type { SquadInfo } from './squads'
 import type { MacJob, Routine, RoutineDraft } from './routines'
 import type { ClaudeStats } from './stats'
+import type { ComputerEntry, ComputerFeed, ComputerFile } from './computer'
 import type { CodexUsage, CreativeJob, CreativeJobResult, CreativeStatus, ElevenVoice, Flow } from '../creative'
 import type { FlowTab, LibraryItem } from '../creative-library'
 import type { BrandKit, RefItem } from '../social'
@@ -34,6 +35,9 @@ import type {
   AtaBlock,
   WhisperModelsInfo,
 } from './meetings'
+import type { PairingOffer, PeerPatch, RemoteLog, RemoteOffice, RemotePatch, RemotePresence, RemoteState, TailnetDevice } from './remote'
+import type { MobileOffer, MobileState } from './mobile'
+import type { FarArgs, FarMethod, FarReply } from '../remote-calls'
 import type { DelegateTarget, Ticket, TicketDraft, TicketPatch, TicketStatus } from './tickets'
 import type { AutomationDraft, Bot, BotDraft, BotEventTrigger, BotSpend, BotTriggerDraft, Channel, ChannelDraft, ThreadHit, ThreadItem, ThreadPage } from './bots'
 import type {
@@ -121,6 +125,14 @@ export interface OfficeState {
   macJobs: MacJob[]
   /** The café corner holds the screen awake right now. */
   caffeineAwake: boolean
+  /** Escritórios pareados: the paired computers and how each connection is going. */
+  remote: RemoteState
+  /** Celular: on or off, the address and the phones. Never the code. */
+  mobile: MobileState
+  /** What each paired computer shows, by Peer.id; every id already carries the computer. */
+  offices: Record<string, RemoteOffice>
+  /** Where the player of each paired computer is, by Peer.id. */
+  visitors: Record<string, RemotePresence>
   /** AGENT_OFFICE_TOUR=1: the guided tour opens even if the player has seen it. */
   forceTour?: boolean
   /** AGENT_OFFICE_DEMO=1|crm: the CRM shows with its demo data even with "CRM (prévia)" off (nothing is saved). */
@@ -233,6 +245,18 @@ export type OfficeEvent =
   | { type: 'crm:summary'; summary: ConversationSummary }
   /** Sala de CRM, phase 2: the local Evolution server (Docker, Colima) changed after an action. */
   | { type: 'crm:server'; status: CrmServerStatus }
+  /** Escritórios pareados: a pairing, a connection or this computer's Tailscale changed. */
+  | { type: 'remote'; remote: RemoteState }
+  /** Escritórios pareados: what changed in the office of a paired computer. null = nothing to show any more. */
+  | { type: 'remote:office'; peerId: string; patch: RemotePatch | null }
+  /** Escritórios pareados: the log of the agent whose window is open (its id carries the computer). */
+  | { type: 'remote:log'; log: RemoteLog }
+  /** Escritórios pareados: where the player of a paired computer is. null = on no floor of this screen. */
+  | { type: 'remote:presence'; peerId: string; presence: RemotePresence | null }
+  /** Escritórios pareados: a paired computer did something here; the line for the player. */
+  | { type: 'remote:did'; peerId: string; text: string }
+  /** Celular: turned on or off, published, or a phone came, left or was forgotten. */
+  | { type: 'mobile'; mobile: MobileState }
 
 /** window.onerror / unhandledrejection, as the page reports them to the log. */
 export interface RendererError {
@@ -243,6 +267,41 @@ export interface RendererError {
 }
 
 export interface OfficeAPI {
+  // ---------- Celular ----------
+  mobileState(): Promise<MobileState>
+  /** "Ativar mobile": publishes the office for the player's phones, or takes it down. */
+  mobileEnable(on: boolean): Promise<MobileState>
+  /** A new QR code; the one before stops working. */
+  mobileOffer(): Promise<MobileOffer>
+  mobileCancelOffer(): Promise<void>
+  /** The phone leaves now and needs a new code to come back. */
+  mobileForget(id: string): Promise<void>
+  // ---------- Escritórios pareados ----------
+  /** Reads Tailscale again and returns the pairings. */
+  remoteState(): Promise<RemoteState>
+  /** The player's other computers on the tailnet. */
+  remoteDevices(): Promise<TailnetDevice[]>
+  /** "Aceitar um computador": opens the door for a few minutes, with a one-time code. */
+  remoteOffer(): Promise<PairingOffer>
+  /** Closes it. Also the "no" to whoever is waiting. */
+  remoteCancelOffer(): Promise<void>
+  /** The "yes" to whoever typed the code, and the floors it may see. `watch` = its own floors, if it offered any, show up here. */
+  remoteAccept(floors: string[], watch: boolean): Promise<void>
+  /** "Conectar a um computador": resolves once the other side said yes. `share` = floors of this office it may see. */
+  remotePair(address: string, code: string, share: string[]): Promise<void>
+  remoteUpdatePeer(id: string, patch: PeerPatch): Promise<void>
+  /** Undoes the pairing: an open connection drops now. */
+  remoteForget(id: string): Promise<void>
+  remotePause(on: boolean): Promise<void>
+  remoteRename(name: string): Promise<void>
+  /** Tries the computers that are not connected again, now. */
+  remoteRetry(): Promise<void>
+  /** An order for another office; its ids carry the computer. The other side checks everything again. */
+  farCall<M extends FarMethod>(method: M, args: FarArgs[M]): Promise<FarReply[M]>
+  /** The agent whose log this window follows; null = none. The log comes as `remote:log`. */
+  farWatch(agentId: string | null): void
+  /** Where the player stands, for the paired computers; null = nowhere they could see. */
+  presence(at: Omit<RemotePresence, 'name' | 'look'> | null): void
   getState(): Promise<OfficeState>
   getLog(agentId: string): Promise<LogEntry[]>
   /** The log of one subagent of the agent (running or recently ended); [] when unknown. */
@@ -275,9 +334,13 @@ export interface OfficeAPI {
   checkAccounts(): Promise<AccountStatus[]>
   /** A new Claude account: makes its config folder; log in next. */
   addAccount(name: string): Promise<Settings>
-  /** Forgets the account. Its config folder stays on disk. */
+  /** Forgets the account (never the last one). Its config folder stays on disk. */
   removeAccount(id: string): Promise<Settings>
-  /** Opens a terminal running `claude auth login` for the account (macOS). */
+  /** Makes it the first account: agents run on it when nobody picked another. */
+  leadAccount(id: string): Promise<Settings>
+  /** Brings back ~/.claude, the terminal's login, after it was removed. */
+  restoreMainAccount(): Promise<Settings>
+  /** Opens a terminal running `claude auth login` for the account (macOS and Windows). */
   loginAccount(id: string): Promise<{ ok: boolean; message?: string }>
   /** Accounts of a project floor, or of everything outside the floors (null). Empty = the default. */
   setAccountPool(floorId: string | null, ids: string[]): Promise<Settings>
@@ -666,6 +729,23 @@ export interface OfficeAPI {
   crmCheckPhone(customerId: string): Promise<Customer>
   /** "Parar tudo" (true) cancels the queue and blocks every send until it is turned off (false). */
   crmStopAll(on: boolean): Promise<CrmSettings>
+  // ---------- Computador do agente ----------
+  /** What the agent did on its computer since `cursor` (everything without one). Asked every second while the screen is open. */
+  computerFeed(agentId: string, cursor?: string): Promise<ComputerFeed>
+  /** A picture of the feed (ComputerImage.key) as a data: URL; null when it is gone. */
+  computerImage(agentId: string, key: string): Promise<string | null>
+  /** A folder of the agent's project (its root when missing), folders first. */
+  computerDir(agentId: string, path?: string): Promise<ComputerEntry[]>
+  /** A file inside the agent's folder, or one its session used. */
+  computerFile(agentId: string, path: string): Promise<ComputerFile>
+  /** Files changed since the agent's branch began (or since the last commit), newest first. */
+  computerChanges(agentId: string): Promise<ComputerEntry[]>
+  /** Unified diff of one of them; '' when it did not change. */
+  computerDiff(agentId: string, path: string): Promise<string>
+  /** Pictures, videos and audio the agent made, read or named, newest first. */
+  computerMedia(agentId: string): Promise<ComputerEntry[]>
+  /** On the player's own computer: the file in its folder, or in Cursor/VS Code (false when neither is installed). */
+  computerReveal(agentId: string, path: string, where: 'folder' | 'editor'): Promise<boolean>
   onEvent(cb: (e: OfficeEvent) => void): () => void
 }
 

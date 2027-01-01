@@ -83,6 +83,7 @@ export abstract class AgentOffice extends AgentBase {
     // started = true: the next message resumes the saved conversation.
     const summary = this.idleAgent(sessionId, cwd, log, true, 'De volta, esperando instruções', defaults, worktree, as?.name, as)
     const agent = this.agents.get(summary.id)
+    if (this.store.isAfar(sessionId)) this.ledFromAfar(summary.id)
     if (agent && helpers.length) {
       // The helpers of the saved conversation come back as ended, each with its own log.
       const subs = this.subLogs(agent)
@@ -135,6 +136,7 @@ export abstract class AgentOffice extends AgentBase {
     const { worktree, note } = session ? { worktree: s.worktree, note: undefined } : await this.isolate(s.cwd, name, sessionId, !!s.worktree)
     const copy = this.idleAgent(sessionId, s.cwd, session ? [...from.log] : [], !!session, 'Esperando a primeira instrução', defaults, worktree, name)
     const agent = this.agents.get(copy.id)!
+    if (session && s.afar) this.ledFromAfar(copy.id)
     this.addLog(agent, 'system', session ? `Cópia de ${s.name}, com a conversa até aqui. Trabalha na mesma pasta que ele.` : `Cópia de ${s.name}, com uma conversa nova.`)
     if (note) this.addLog(agent, 'system', note)
     if (s.permissionMode !== defaults.permissionMode) this.addLog(agent, 'system', 'A cópia começa em "Pedir permissão": "Sem pedir nada" não é copiado.')
@@ -466,15 +468,26 @@ export abstract class AgentOffice extends AgentBase {
     return typeof content === 'string' ? `${head}\n\n${content}` : [{ type: 'text', text: head }, ...content]
   }
 
-  compact(id: string): void {
+  /** From now on this conversation has words of a paired computer in it (AgentSummary.afar). */
+  ledFromAfar(id: string): void {
     const agent = this.agents.get(id)
-    if (!agent || agent.summary.source !== 'office' || !agent.started || this.busy(agent)) return
+    if (!agent || agent.summary.afar) return
+    agent.summary.afar = true
+    if (agent.summary.sessionId) this.store.markAfar(agent.summary.sessionId)
+    this.upsert(agent)
+  }
+
+  /** False when it cannot now: the agent is working, or has said nothing yet. */
+  compact(id: string): boolean {
+    const agent = this.agents.get(id)
+    if (!agent || agent.summary.source !== 'office' || !agent.started || this.busy(agent)) return false
     agent.compacting = true
     this.addLog(agent, 'system', 'Compactando: resumindo a conversa para liberar contexto…')
     this.dropResults(id)
     if (agent.input && (agent.query || agent.awaitingSnapshot)) agent.input.push('/compact')
     else this.run(agent, '/compact')
     this.setStatus(agent, 'working', 'Organizando a memória')
+    return true
   }
 
   /** Clears an agent that already talked, so the next message starts a new conversation; `note` says why. */
@@ -498,6 +511,7 @@ export abstract class AgentOffice extends AgentBase {
     agent.compacting = false
     agent.summary.sessionId = randomUUID()
     agent.summary.context = undefined
+    agent.summary.afar = undefined
     agent.shellNotes = undefined
     agent.summary.lastTurnAt = undefined
     this.addLog(agent, 'system', note)

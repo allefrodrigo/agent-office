@@ -1,8 +1,9 @@
-import { ACCOUNT_COLORS, accountPool, MAIN_ACCOUNT } from '@shared/accounts'
+import { ACCOUNT_COLORS, accountPool, leadAccount, MAIN_ACCOUNT } from '@shared/accounts'
+import { accountCommand } from '@shared/commands'
 import type { Account, AccountStatus, AgentSummary } from '@shared/types'
 import type { State } from '../state'
 import { h, icon } from './dom'
-import { cleanError, confirmDialog, field, modal } from './modals'
+import { cleanError, confirmDialog, field } from './modals'
 
 type Toast = (t: string, k?: 'info' | 'ok' | 'err') => void
 
@@ -65,14 +66,15 @@ export function accountField(state: State, cwd: () => string): { el: HTMLElement
 }
 
 /**
- * Claude accounts: log in, rename, and pick which accounts each floor uses.
- * Changes apply right away.
+ * Configurações → Contas: log in, rename, choose the lead account and which ones each floor
+ * uses. Changes apply right away. `dispose` stops following the state.
  */
-export function openAccounts(root: HTMLElement, state: State, toast: Toast): void {
+export function accountsPanel(root: HTMLElement, state: State, toast: Toast): { el: HTMLElement; dispose(): void } {
   const list = h('div', { class: 'acct-list' })
   const pools = h('div', { class: 'acct-pools' })
   const newName = h('input', { class: 'input', maxlength: 32, placeholder: 'Nome da nova conta (ex.: Trabalho 2)' })
   const add = h('button', { class: 'btn', type: 'button' }, icon('plus', 15), 'Adicionar')
+  const back = h('button', { class: 'btn', type: 'button', title: 'O login do comando claude no terminal (~/.claude)' }, icon('undo', 15), 'Trazer de volta a conta do terminal')
   const check = h('button', { class: 'btn', type: 'button' }, icon('history', 15), 'Verificar logins')
 
   const fail = (err: unknown) => toast(cleanError(err), 'err')
@@ -98,19 +100,33 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
       else toast(r.message ?? 'Não consegui abrir o terminal.', 'err')
     })
     const folder = a.configDir ?? '~/.claude'
-    const cmd = a.configDir ? `CLAUDE_CONFIG_DIR=${a.configDir} claude` : 'claude'
+    const cmd = accountCommand(state.platform, a.configDir)
     const copy = h('button', { class: 'icon-btn', type: 'button', title: `Copiar o comando para usar esta conta no terminal:\n${cmd}` }, icon('copy', 14))
     copy.addEventListener('click', () => {
       void navigator.clipboard.writeText(cmd).then(() => toast('Comando copiado. Cole no terminal para abrir o Claude nesta conta.', 'ok'))
     })
+    const lead = leadAccount(state.settings) === a.id
+    const promote = h('button', { class: 'btn', type: 'button', title: 'Agentes sem conta escolhida passam a usar esta' }, 'Tornar principal')
+    promote.addEventListener('click', () => {
+      promote.setAttribute('disabled', '')
+      window.office.leadAccount(a.id).then(
+        () => toast(`${a.name} é a conta principal agora.`, 'ok'),
+        (err) => (promote.removeAttribute('disabled'), fail(err)),
+      )
+    })
+    // Somebody has to run the agents: the last account stays.
     const remove =
-      a.id === MAIN_ACCOUNT
+      state.settings.accounts.length < 2
         ? null
-        : h('button', { class: 'icon-btn', type: 'button', title: 'Remover a conta (a pasta e o login continuam no disco)' }, icon('trash', 15))
+        : h('button', { class: 'icon-btn', type: 'button', title: 'Remover a conta (a pasta e o login continuam no disco)', 'aria-label': `Remover ${a.name}` }, icon('trash', 15))
     remove?.addEventListener('click', async () => {
+      const again =
+        a.id === MAIN_ACCOUNT
+          ? 'O comando claude do terminal continua nela, e dá para trazê-la de volta por aqui.'
+          : `A pasta ${folder} e o login continuam no disco: adicionar uma conta com o mesmo nome usa os dois de novo.`
       const ok = await confirmDialog(root, {
         title: `Remover ${a.name}?`,
-        text: `Os agentes dela passam para as outras contas do projeto. A pasta ${folder} e o login continuam no disco: adicionar uma conta com o mesmo nome usa os dois de novo.`,
+        text: `Os agentes dela passam para as outras contas. ${again}`,
         confirm: 'Remover',
         cancel: 'Cancelar',
         danger: true,
@@ -119,9 +135,10 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
     })
     return h(
       'div',
-      { class: 'acct-row' },
+      { class: `acct-row${lead ? ' acct-lead' : ''}` },
       dot,
-      h('div', { class: 'acct-main' }, name, h('span', { class: `acct-status acct-${status.tone}`, title: folder }, status.text)),
+      h('div', { class: 'acct-main' }, name, h('span', { class: `acct-status acct-${status.tone}`, title: `${status.text}\n${folder}` }, status.text)),
+      state.settings.accounts.length < 2 ? null : h('div', { class: 'acct-role' }, lead ? h('span', { class: 'chip acct-badge' }, icon('check', 12), 'Principal') : promote),
       login,
       copy,
       remove,
@@ -139,7 +156,7 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
       })
       return b
     })
-    const fallback = floorId === null ? state.account(MAIN_ACCOUNT)?.name ?? 'Principal' : `padrão: ${poolText(state, accountPool(state.settings, undefined))}`
+    const fallback = floorId === null ? `${names(state, [leadAccount(state.settings)])}, por ser a principal` : `padrão: ${poolText(state, accountPool(state.settings, undefined))}`
     const summary = current.length ? poolText(state, current) : fallback
     return h(
       'div',
@@ -155,6 +172,7 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
     if (document.activeElement instanceof HTMLInputElement && list.contains(document.activeElement)) return
     const s = state.settings
     list.replaceChildren(...s.accounts.map(row))
+    back.classList.toggle('hidden', s.accounts.some((a) => a.id === MAIN_ACCOUNT))
     pools.replaceChildren(
       poolRow('Térreo e outras pastas', null, null, s.defaultAccounts),
       ...s.projects.map((p) => poolRow(p.name, p.cwd, p.id, p.accounts ?? [])),
@@ -181,6 +199,7 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
   newName.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') void addAccount()
   })
+  back.addEventListener('click', () => void window.office.restoreMainAccount().catch(fail))
   check.addEventListener('click', async () => {
     check.setAttribute('disabled', '')
     await window.office.checkAccounts().catch(fail)
@@ -188,32 +207,35 @@ export function openAccounts(root: HTMLElement, state: State, toast: Toast): voi
   })
 
   const off = state.onChange(render)
-  const close = () => {
-    off()
-    el.remove()
-  }
   render()
-  const el = modal(
-    'Contas do Claude',
-    [
+  const el = h(
+    'div',
+    { class: 'set-sections' },
+    h(
+      'div',
+      { class: 'bridge-box' },
+      h('div', { class: 'bridge-title' }, icon('key', 16), 'Contas do Claude'),
       h(
         'div',
         { class: 'field-hint' },
-        'Cada conta tem o próprio login e os próprios limites de 5h e da semana. Skills, configurações, sessões e memória são as mesmas em todas: as contas extras usam o seu ~/.claude por links.',
+        'Cada conta tem o próprio login e os próprios limites de 5h e da semana. Skills, configurações, sessões e memória são as mesmas em todas. As mudanças aqui valem na hora.',
       ),
       list,
       h('div', { class: 'acct-add' }, newName, add),
+      h('div', { class: 'bridge-row bridge-row-start' }, check, back),
+    ),
+    h(
+      'div',
+      { class: 'bridge-box' },
       h('div', { class: 'bridge-title' }, icon('users', 16), 'Quem usa cada conta'),
       h(
         'div',
         { class: 'field-hint' },
-        'Marque duas ou mais para revezar: cada agente começa na conta menos usada e, se ela bater o limite no meio da tarefa, continua a mesma conversa na outra.',
+        'Sem nenhuma marcada, vale a principal. Marque duas ou mais para revezar: cada agente começa na menos usada e, se ela bater o limite no meio da tarefa, continua a mesma conversa na outra.',
       ),
       pools,
-    ],
-    [check, h('button', { class: 'btn btn-primary', onclick: close }, 'Fechar')],
-    close,
+    ),
   )
-  root.append(el)
   void window.office.checkAccounts().catch(() => undefined)
+  return { el, dispose: off }
 }

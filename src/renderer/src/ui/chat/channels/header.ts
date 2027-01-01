@@ -2,6 +2,7 @@ import { botState } from '@shared/bots-view'
 import { isFloorChannel } from '@shared/bots-mentions'
 import type { Bot, Channel } from '@shared/types'
 import { h, icon } from '../../dom'
+import { phoneBack } from '../../phone'
 import { botAvatar } from '../avatar'
 import { showMenu, type MenuItem } from '../menu'
 import { botAgent, botPending, floorName, type ChatCtx } from '../util'
@@ -18,6 +19,8 @@ export interface ChannelHeaderCtx extends ChatCtx {
   remove(): void
   markUnread(): void
   openBot(botId: string): void
+  /** Phone: from the channel to the list. */
+  back(): void
   close(): void
 }
 
@@ -50,6 +53,7 @@ export class ChannelHeader {
     this.el = h(
       'header',
       { class: 'ch-head ch-head-channel', hidden: true },
+      phoneBack('Voltar à lista', () => ctx.back()),
       h('span', { class: 'ch-head-hash', 'aria-hidden': 'true' }, '#'),
       h('div', { class: 'ch-head-text' }, this.nameEl, this.sub),
       this.faces,

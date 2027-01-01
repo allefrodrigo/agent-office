@@ -48,11 +48,11 @@ describe('Store: carga e migração das configurações', () => {
     expect(new Store().settings.projects).toEqual(projects)
   })
 
-  it('contas faltando: a principal entra primeiro; listas quebradas viram vazias', () => {
+  it('a conta do terminal removida não volta sozinha; listas quebradas viram vazias', () => {
     const other = { id: 'a-1', name: 'Trabalho', provider: 'claude', color: '#4a8fe0', configDir: '/tmp/a-1' }
     write({ settings: { accounts: [other], defaultAccounts: 'a-1', projects: 'lixo' } })
     const s = new Store().settings
-    expect(s.accounts.map((a) => a.id)).toEqual(['main', 'a-1'])
+    expect(s.accounts.map((a) => a.id)).toEqual(['a-1'])
     expect(s.defaultAccounts).toEqual([])
     expect(s.projects).toEqual([])
   })

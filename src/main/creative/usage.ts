@@ -36,6 +36,8 @@ export function readCodexUsage(timeoutMs = 15000): Promise<CodexUsage> {
       else resolve(v!)
     }
     const timer = setTimeout(() => finish(new Error('O Codex não respondeu o uso a tempo.')), timeoutMs)
+    // EPIPE when it is already gone: the exit handler reports it.
+    p.stdin.on('error', () => undefined)
     const send = (m: object) => p.stdin.write(`${JSON.stringify(m)}\n`)
     p.stdout.on('data', (b: Buffer) => {
       buf += b.toString()

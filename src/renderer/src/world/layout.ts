@@ -93,6 +93,24 @@ export const DESKS: DeskSlot[] = (() => {
   return out
 })()
 
+/**
+ * A place on the ground floor of one office and the same place on the floor that stands for it on
+ * the other one, which has another layout: beside the same desk when there is one near.
+ */
+export function acrossGround(at: { x: number; z: number }, from: readonly DeskSlot[], to: readonly DeskSlot[]): { x: number; z: number } {
+  let best: DeskSlot | null = null
+  let near = 2.5
+  for (const d of from) {
+    const far = Math.hypot(d.seat.x - at.x, d.seat.z - at.z)
+    if (far >= near || !to[d.index]) continue
+    near = far
+    best = d
+  }
+  if (!best) return at
+  const seat = to[best.index].seat
+  return { x: seat.x + at.x - best.seat.x, z: seat.z + at.z - best.seat.z }
+}
+
 /** Where the player's own chair is, behind the big desk. */
 export const BOSS_SEAT = { x: 4.5, z: 2.5 }
 export const BOSS_DESK = { x: 3, z: 3, w: 3 }

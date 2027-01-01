@@ -1,4 +1,4 @@
-import { app, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, ipcMain, shell } from 'electron'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { AgentSummary, OfficeState } from '@shared/types'
@@ -6,6 +6,8 @@ import { appInfo, selfUpdateBrief } from '../about'
 import { dataNotices } from '../fs-safe'
 import { diagnostics, rendererError } from '../crash'
 import { logDir } from '../log'
+import { phonePage } from '../mobile/tap'
+import { copyText, openPaths, savePath } from '../native'
 import { cleanLedgerQuery, externalUrlSchema, parse, pathSchema, copyTextSchema, markdownFileName, saveMarkdownArgsSchema } from '../validate'
 import { type IpcContext } from './context'
 
@@ -24,9 +26,10 @@ async function radioVideo(): Promise<string> {
 
 /** State, log and diagnostics, clipboard and export, links and the folder picker. */
 export function registerAppIpc(ctx: IpcContext): void {
-  const { win, store, manager, board, book, bridge, usage, accounts, system, stats, squads, onBattery, routines, macJobs, defaultBrain, backstage, caffeine, quit, broadcast } = ctx
-  ipcMain.on('office:rendererError', (e, payload: unknown) => {
-    if (e.sender === win()?.webContents) rendererError(payload)
+  const { win, store, manager, board, book, bridge, usage, accounts, system, stats, squads, onBattery, routines, macJobs, defaultBrain, backstage, caffeine, quit, broadcast, remote, mobile } = ctx
+  ipcMain.on('office:reportError', (e, payload: unknown) => {
+    // no sender = the phone (mobile/tap.ts)
+    if (!e.sender || e.sender === win()?.webContents) rendererError(payload)
   })
   ipcMain.handle('office:openLogs', async () => {
     const dir = logDir()
@@ -37,7 +40,7 @@ export function registerAppIpc(ctx: IpcContext): void {
   })
   // Copied here, not in the page: the page's clipboard needs focus, and the text never passes through it.
   ipcMain.handle('office:copyDiagnostics', async () => {
-    clipboard.writeText(await diagnostics())
+    copyText(await diagnostics())
   })
   ipcMain.handle('office:getState', (): OfficeState => ({
     agents: manager.list(),
@@ -58,6 +61,10 @@ export function registerAppIpc(ctx: IpcContext): void {
     routines: routines.list(),
     macJobs: macJobs.list(),
     caffeineAwake: caffeine.awake,
+    remote: remote.state(),
+    offices: remote.officesNow(),
+    visitors: remote.playersNow(),
+    mobile: mobile.state(),
     forceTour: process.env.AGENT_OFFICE_TOUR === '1',
     forceCrm: process.env.AGENT_OFFICE_DEMO === '1' || process.env.AGENT_OFFICE_DEMO === 'crm',
   }))
@@ -67,7 +74,7 @@ export function registerAppIpc(ctx: IpcContext): void {
     broadcast({ type: 'settings', settings: store.settings })
     caffeine.check()
   })
-  ipcMain.handle('office:quitApp', async () => void (await quit.ask()))
+  ipcMain.handle('office:quitApp', async (e) => void (await quit.ask(phonePage(e) !== null)))
   ipcMain.handle('office:quitNow', () => quit.now())
   ipcMain.handle('office:cancelQuit', () => quit.cancelWait())
   ipcMain.handle('office:getLedger', (_e, q: unknown) => book.query(cleanLedgerQuery(q)))
@@ -75,28 +82,28 @@ export function registerAppIpc(ctx: IpcContext): void {
   ipcMain.handle('office:getStats', () => stats.current())
   ipcMain.handle('office:refreshStats', () => stats.refresh())
   ipcMain.handle('office:copyText', (_e, text: unknown) => {
-    clipboard.writeText(parse(copyTextSchema, text, 'Não consegui copiar: o texto veio inválido.'))
+    copyText(parse(copyTextSchema, text, 'Não consegui copiar: o texto veio inválido.'))
   })
   ipcMain.handle('office:saveMarkdown', async (_e, ...args: unknown[]) => {
     const [fileName, content] = parse(saveMarkdownArgsSchema, args, 'Não consegui exportar: o conteúdo veio inválido.')
-    const r = await dialog.showSaveDialog(win()!, {
+    const file = await savePath(win(), {
       title: 'Exportar em Markdown',
       defaultPath: join(app.getPath('documents'), markdownFileName(fileName)),
       filters: [{ name: 'Markdown', extensions: ['md'] }],
       properties: ['createDirectory', 'showOverwriteConfirmation'],
     })
-    if (r.canceled || !r.filePath) return null
-    writeFileSync(r.filePath, content, 'utf8')
-    return r.filePath
+    if (!file) return null
+    writeFileSync(file, content, 'utf8')
+    return file
   })
 
   ipcMain.handle('office:pickFolder', async (_e, defaultPath?: unknown) => {
-    const r = await dialog.showOpenDialog(win()!, {
+    const [folder] = await openPaths(win(), {
       properties: ['openDirectory', 'createDirectory'],
       title: 'Pasta do projeto',
       defaultPath: pathSchema.safeParse(defaultPath).success && existsSync(defaultPath as string) ? (defaultPath as string) : undefined,
     })
-    return r.canceled ? null : r.filePaths[0]
+    return folder ?? null
   })
 
   ipcMain.handle('office:openExternal', (_e, url: unknown) => {

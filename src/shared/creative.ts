@@ -489,8 +489,11 @@ export const creativeReady = (s: CreativeStatus | null | undefined): boolean => 
 /** Media the studio may show: picked files and outputs, by extension. */
 export const MEDIA_EXT = /\.(png|jpe?g|webp|gif|mp4|mov|m4v|webm|mp3|wav|m4a)$/i
 
+let mediaBase = 'office-media://f/'
+/** The phone gets the same files over its own line (main/mobile/server.ts). */
+export const setMediaBase = (base: string): void => void (mediaBase = base)
 /** office-media://f/<path> — how the page shows local media (see main/creative/protocol.ts). */
-export const mediaUrl = (path: string) => `office-media://f/${encodeURIComponent(path)}`
+export const mediaUrl = (path: string) => `${mediaBase}${encodeURIComponent(path)}`
 
 /** The starter flow: copy a creative that performs. */
 export function starterFlow(): Flow {

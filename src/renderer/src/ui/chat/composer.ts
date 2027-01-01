@@ -3,6 +3,7 @@ import { replyIntent, snippet } from '@shared/bots-view'
 import { adviseAgent } from '@shared/economy'
 import type { AttachmentInput, Bot, Channel, PermissionDecision, PermissionRequest } from '@shared/types'
 import { h, icon } from '../dom'
+import { onPhone } from '../phone'
 import { askCold, warnTokens } from '../panel/economy'
 import { toBase64, type PendingFile } from '../panel/helpers'
 import { MicButton } from '../voice'
@@ -276,7 +277,9 @@ export class Composer {
     const v = this.input.value
     this.hint.textContent = v.startsWith('!')
       ? 'Comando: roda no shell da pasta do bot, como no painel.'
-      : 'Enter envia · ⇧Enter quebra a linha'
+      : onPhone()
+        ? ''
+        : 'Enter envia · ⇧Enter quebra a linha'
   }
 
   /** In a channel: always Enviar, no request chip, the @ hint. */
@@ -295,7 +298,7 @@ export class Composer {
     this.input.placeholder = `Mensagem em #${channel.name} · @ chama um bot`
     this.hint.textContent = this.input.value.startsWith('!')
       ? 'Comandos com ! rodam só na conversa direta com um bot.'
-      : '@ e o nome chamam um bot · sem @, o app escolhe quem responde · Enter envia'
+      : `@ e o nome chamam um bot · sem @, o app escolhe quem responde${onPhone() ? '' : ' · Enter envia'}`
   }
 
   private async mainAction(): Promise<void> {

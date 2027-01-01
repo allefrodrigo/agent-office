@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { CHAT_DEFAULTS, CRM_APP_DEFAULTS, type AgentResult, type AgentSummary, type Ledger, type LogEntry, type Settings } from '@shared/types'
 import { lookFromSeed } from '@shared/describe'
 import { floorNameFor, mergeCreativeFloors } from '@shared/projects'
-import { MAIN_ACCOUNT } from '@shared/accounts'
 import { DEFAULT_VIDEO } from '@shared/video'
 import { DEFAULT_MEETING_SETTINGS } from '@shared/meetings'
 import { DEFAULT_CONTEXT_WARN_TOKENS } from '@shared/economy'
@@ -30,7 +29,11 @@ interface Data {
   ledger: Ledger
   /** Last cumulative cost seen per session, so a resumed session is not counted twice. */
   ledgerSessions: Record<string, SessionMark>
+  /** Sessions that took orders from a paired computer (AgentSummary.afar), newest last: called back, they are still marked. */
+  afar: string[]
 }
+
+const MAX_AFAR = 2_000
 
 const emptyLedger = (): Ledger => ({ days: {}, agents: {}, switches: [] })
 
@@ -68,8 +71,8 @@ function migrateSettings(raw: Record<string, unknown> | undefined): Settings {
   // 0.3.8-beta.3: creative floors became the studio of every floor.
   settings.projects = mergeCreativeFloors(settings.projects)
   if (!Array.isArray(settings.accounts)) settings.accounts = []
-  // The main login (~/.claude) is always there, first.
-  if (!settings.accounts.some((a) => a.id === MAIN_ACCOUNT)) settings.accounts = [mainAccount(), ...settings.accounts]
+  // ~/.claude may have been removed on purpose; an office with no account at all gets it back.
+  if (!settings.accounts.length) settings.accounts = [mainAccount()]
   if (!Array.isArray(settings.defaultAccounts)) settings.defaultAccounts = []
   // Older files have no Vídeo section, and up to 0.4.0-beta.15 it had the 3D view's fields (view, shadows):
   // unknown keys are dropped and a bad value falls back to the default.
@@ -117,6 +120,7 @@ export class Store {
       results: raw.results ?? [],
       ledger: { ...emptyLedger(), ...raw.ledger },
       ledgerSessions: raw.ledgerSessions ?? {},
+      afar: Array.isArray(raw.afar) ? raw.afar : [],
     }
   }
 
@@ -154,6 +158,16 @@ export class Store {
 
   get ledgerSessions(): Record<string, SessionMark> {
     return this.data.ledgerSessions
+  }
+
+  isAfar(sessionId: string): boolean {
+    return this.data.afar.includes(sessionId)
+  }
+
+  markAfar(sessionId: string): void {
+    if (this.isAfar(sessionId)) return
+    this.data.afar = [...this.data.afar, sessionId].slice(-MAX_AFAR)
+    this.save()
   }
 
   save(): void {

@@ -664,6 +664,8 @@ export function openBackstage(
       tabBtn('skills', 'Skills', 'book'),
       tabBtn('wt', 'Worktrees', 'branch', wt.loose() ? h('span', { class: 'bs-count warn', title: 'Cópias esquecidas' }, String(wt.loose())) : null),
     )
+    // On the phone the four do not fit: the open one comes into view.
+    tabsEl.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }
 
   const render = () => {

@@ -3,6 +3,7 @@ import { conversationRows, GROUP_LABEL, rowTime, WAITING_LABEL, type Conversatio
 import { brDate, customerTitle, paymentStateText } from '@shared/crm-view'
 import type { Customer } from '@shared/types'
 import { h, icon } from '../dom'
+import { onPhone, phoneBack } from '../phone'
 import { crmChatStore } from './chat-store'
 import { Composer } from './composer'
 import { busy, crmModal, customerSelect, field, formError } from './fields'
@@ -28,7 +29,8 @@ export class ConversationsView {
   private readonly head: HTMLElement
   private readonly composer: Composer
   private thread: ThreadView | null = null
-  private current: string | null = localStorage.getItem(OPEN_KEY)
+  /** A phone starts at the list. */
+  private current: string | null = onPhone() ? null : localStorage.getItem(OPEN_KEY)
   private readonly offChat: () => void
 
   constructor(private readonly ctx: CrmCtx) {
@@ -49,6 +51,7 @@ export class ConversationsView {
     if (!data) return
     const rows = conversationRows(crmChatStore.summaries, data.customers, Date.now())
     if (this.current && !data.customers.some((c) => c.id === this.current)) this.current = null
+    this.el.classList.toggle('at-main', !!this.current)
     this.renderList(rows)
     this.renderMain()
     this.renderSide()
@@ -100,7 +103,15 @@ export class ConversationsView {
     this.thread = null
     void crmChatStore.open(customerId)
     this.render()
-    this.composer.focus()
+    // on a phone the keyboard would cover half of the thread
+    if (!onPhone()) this.composer.focus()
+  }
+
+  /** Phone: from the conversation to the list. */
+  private back(): void {
+    this.current = null
+    this.thread = null
+    this.render()
   }
 
   // ---------- lista ----------
@@ -213,7 +224,9 @@ export class ConversationsView {
         }),
     )
     this.head.replaceChildren(
+      phoneBack('Voltar às conversas', () => this.back()),
       h('h2', { class: 'crm-conv-title' }, customerTitle(c)),
+      ...present(onPhone() ? h('button', { class: 'btn btn-small', type: 'button', onclick: () => this.ctx.openCustomer(c.id) }, 'Ficha') : null),
       h('span', { class: `crm-conv-bot${handed ? ' handed' : ''}` }, handed ? 'Com você' : 'Bot pode responder'),
       hand,
     )
