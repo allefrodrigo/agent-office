@@ -63,6 +63,8 @@ function runFile(cmd: string, args: string[], cwd: string, opts: GitOptions, env
         fail(new GitError(msg.split('\n').slice(0, 6).join('\n')))
       },
     )
+    // EPIPE when it ended without reading: the callback above reports the exit.
+    child.stdin?.on('error', () => undefined)
     child.stdin?.end(opts.input ?? '')
   })
 }
