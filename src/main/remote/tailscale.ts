@@ -1,9 +1,11 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { z } from 'zod'
 import type { TailnetDevice, TailscaleInfo } from '@shared/types'
 import { log } from '../log'
+import { hold, type Held } from './hold'
 
 /**
  * The Tailscale command line: is it on, which computers are there, who is calling, and the
@@ -16,6 +18,8 @@ import { log } from '../log'
 export const PEER_PORT = 47610
 
 const TIMEOUT_MS = 10_000
+/** Where the player allows Serve on the tailnet. */
+const LOGIN = /https:\/\/login\.tailscale\.com\/\S+/
 
 export function cliCandidates(platform: NodeJS.Platform, env: NodeJS.ProcessEnv = process.env): string[] {
   if (platform === 'darwin') return ['/usr/local/bin/tailscale', '/opt/homebrew/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
@@ -41,12 +45,14 @@ const node = z.object({
 })
 const statusSchema = z.object({ BackendState: z.string().catch(''), Self: node.nullish(), Peer: z.record(z.string(), node).nullish() })
 const serveSchema = z.object({ TCP: z.record(z.string(), z.object({ TCPForward: z.string().optional() })).nullish() })
-const webSchema = z.object({
+const webPart = z.object({
   TCP: z.record(z.string(), z.unknown()).nullish(),
   /** By "name:port". */
   Web: z.record(z.string(), z.object({ Handlers: z.record(z.string(), z.object({ Proxy: z.string().optional() })).nullish() })).nullish(),
   AllowFunnel: z.record(z.string(), z.boolean()).nullish(),
 })
+/** `Foreground`: what each running `serve` holds, gone when it ends. */
+const webSchema = webPart.extend({ Foreground: z.record(z.string(), webPart).nullish() })
 /** Something else answers at the port: a folder, a text, plain TCP or more than one path. */
 const OTHER = 'outro'
 const whoisSchema = z.object({
@@ -61,18 +67,31 @@ export interface Who {
   tagged: boolean
 }
 
+interface Serving {
+  target: string
+  held: Held
+  up: boolean
+}
+
 export class Tailscale {
   info: TailscaleInfo = { state: 'unknown' }
   private self: { userId: number; tagged: boolean } | null = null
   /** This computer's name on the tailnet, as browsers open it: mac.tail1234.ts.net. */
   host: string | null = null
   private bin: string | null = null
+  /** The `serve` of the phones' address. `up` = it was seen working and nobody asked it to end. */
+  private serving: Serving | null = null
+  /** The app is on its way out: nothing else is published. */
+  private leaving = false
 
   constructor(
     private platform: NodeJS.Platform = process.platform,
     private runner?: Run,
     /** The same, waiting for the answer: only for the way out of the app. */
     private runnerSync?: (args: string[]) => string,
+    /** A command that runs for as long as the app lives. */
+    private holder?: (args: string[]) => Held,
+    private pause = 150,
   ) {}
 
   private find(): string | null {
@@ -94,6 +113,12 @@ export class Tailscale {
       // `serve` may stop to ask; it gets no answer and gives up.
       child.stdin?.end()
     })
+  }
+
+  private hold(args: string[]): Held {
+    if (this.holder) return this.holder(args)
+    const bin = this.find()
+    return bin ? hold(bin, args, this.env()) : { said: () => '', stop: () => undefined, ended: Promise.resolve() }
   }
 
   private async json<T>(schema: z.ZodType<T>, args: string[]): Promise<T | null> {
@@ -176,48 +201,101 @@ export class Tailscale {
   // ---------- HTTPS, for the player's phones (ADR 0027) ----------
 
   /** What the HTTPS port points at: null = nothing, undefined = Tailscale did not say. */
-  private async web(port: number): Promise<{ target: string | null; open: boolean } | undefined> {
+  private async web(port: number): Promise<WebSpot | undefined> {
     const s = await this.json(webSchema, ['serve', 'status', '--json'])
     return s ? webOf(s, port) : undefined
   }
 
-  /** `publish`, with HTTPS: Tailscale keeps the certificate and only the tailnet reaches it. */
-  async publishWeb(port: number, local: number, ours: readonly string[] = [], about?: (target: string) => void): Promise<string | null> {
+  /**
+   * Publishes 127.0.0.1:local with HTTPS: Tailscale keeps the certificate and only the tailnet reaches it.
+   *
+   * WARNING: never with `--bg`. That one outlives the app, pointing at a port anybody on this computer
+   * can take: whoever did would get the phones, and their keys. This `serve` ends with the app, a crash
+   * included, and the address ends with it. `gone` = it ended without being asked to.
+   */
+  async publishWeb(port: number, local: number, gone?: () => void): Promise<string | null> {
     const target = `http://127.0.0.1:${local}`
-    const now = await this.web(port)
-    if (!now) return this.failed('O Tailscale não respondeu. Confira se ele está aberto e conectado.')
+    const mute = 'O Tailscale não respondeu. Confira se ele está aberto e conectado.'
+    if (this.serving) {
+      const now = await this.web(port)
+      if (this.serving.up && this.serving.target === target && now?.target === target && !now.open) return this.fine(target)
+      if (!(await this.unpublishWeb(port))) return this.failed(mute)
+    }
+    let now = await this.web(port)
+    // The `serve` of an app that died a moment ago: Tailscale takes a second to let it go.
+    for (let i = 0; i < 6 && now?.session; i++) {
+      await sleep(this.pause * 3)
+      now = await this.web(port)
+    }
+    if (!now) return this.failed(mute)
     // WARNING: with Funnel on at this port, the whole internet would reach the office. Never publish there.
-    if (now.open) return this.failed(`A porta ${port} está aberta para a internet (Tailscale Funnel). Desligue com: tailscale funnel --https=${port} off`)
-    if (now.target === target) return this.fine(target)
-    if (now.target !== null && !ours.includes(now.target)) return this.failed(`A porta ${port} do Tailscale já é usada por outro programa neste computador.`)
-    about?.(target)
-    const r = await this.run(['serve', '--bg', '--yes', `--https=${port}`, target])
+    const open = `A porta ${port} está aberta para a internet (Tailscale Funnel). Desligue com: tailscale funnel --https=${port} off`
+    if (now.open) return this.failed(open)
+    if (now.target !== null) return this.failed(`A porta ${port} do Tailscale já é usada por outro programa neste computador.`)
+
+    if (this.leaving) return null
+    const held = this.hold(['serve', '--yes', `--https=${port}`, target])
+    const mine: Serving = { target, held, up: false }
+    this.serving = mine
+    let over = false
+    void held.ended.then(() => {
+      over = true
+      if (!mine.up) return
+      mine.up = false
+      gone?.()
+    })
+    const until = Date.now() + TIMEOUT_MS
+    // With Serve off on the tailnet, it shows a link and waits for it: the player gets the link instead.
+    while (!over && Date.now() < until && !LOGIN.test(held.said())) {
+      const after = await this.web(port)
+      if (after?.target === target) {
+        if (after.open || over) break
+        mine.up = true
+        return this.fine(target)
+      }
+      await sleep(this.pause)
+    }
     const after = await this.web(port)
-    if (r.code === 0 && after?.target === target && !after.open) return this.fine(target)
-    const said = `${r.out}\n${r.err}`
-    const link = /https:\/\/login\.tailscale\.com\/\S+/.exec(said)?.[0]
+    await this.unpublishWeb(port)
+    const said = held.said()
+    const link = LOGIN.exec(said)?.[0]
     if (link) return this.failed('Sua rede do Tailscale ainda não libera o HTTPS do Serve. Abra a página, ative e tente de novo.', link)
+    if (after?.open) return this.failed(open)
     if (/access denied|operator/i.test(said)) return this.failed('O Tailscale pediu permissão de administrador. No Linux, rode uma vez: sudo tailscale set --operator=$USER')
-    log.warn(`Celular: tailscale serve falhou (código ${r.code})`)
+    log.warn('Celular: tailscale serve falhou')
     return this.failed('O Tailscale não publicou o endereço do celular. Confira se ele está conectado e tente de novo.')
   }
 
-  /** As `unpublish`. */
-  async unpublishWeb(port: number, ours: readonly string[]): Promise<boolean> {
-    const now = await this.web(port)
-    if (!now) return false
-    if (now.target === null || !ours.includes(now.target)) return true
-    return (await this.run(['serve', `--https=${port}`, 'off'])).code === 0
+  /** True = nothing of ours is at the port any more. False = Tailscale did not say: keep the local port and ask again. */
+  async unpublishWeb(port: number): Promise<boolean> {
+    const mine = this.serving
+    if (!mine) return true
+    mine.up = false
+    mine.held.stop()
+    for (let i = 0; i < 20; i++) {
+      const now = await this.web(port)
+      if (!now) return false
+      if (now.target !== mine.target) {
+        if (this.serving === mine) this.serving = null
+        return true
+      }
+      await sleep(this.pause)
+    }
+    return false
   }
 
-  /** `unpublishWeb` on the way out of the app. */
-  unpublishWebNow(port: number, ours: readonly string[]): boolean {
+  /** `unpublishWeb` on the way out of the app, when nothing can be waited for. */
+  unpublishWebNow(port: number): void {
+    this.leaving = true
+    const mine = this.serving
+    if (!mine) return
+    mine.up = false
+    mine.held.stop()
     try {
-      const now = webOf(webSchema.parse(JSON.parse(this.runNow(['serve', 'status', '--json']))), port).target
-      if (now !== null && ours.includes(now)) this.runNow(['serve', `--https=${port}`, 'off'])
-      return true
+      // Reading takes longer than Tailscale does to let it go: once is the rule.
+      for (let i = 0; i < 3; i++) if (webOf(webSchema.parse(JSON.parse(this.runNow(['serve', 'status', '--json']))), port).target !== mine.target) return
     } catch {
-      return false
+      // Tailscale is off: nobody gets there either
     }
   }
 
@@ -260,11 +338,23 @@ export class Tailscale {
   }
 }
 
-function webOf(s: z.infer<typeof webSchema>, port: number): { target: string | null; open: boolean } {
+interface WebSpot {
+  target: string | null
+  open: boolean
+  /** Held by a `serve` that is running, not by the saved configuration. */
+  session: boolean
+}
+
+function webOf(s: z.infer<typeof webSchema>, port: number): WebSpot {
   const at = (name: string) => name.endsWith(`:${port}`)
-  const open = Object.entries(s.AllowFunnel ?? {}).some(([name, on]) => on && at(name))
-  const sites = Object.entries(s.Web ?? {}).filter(([name]) => at(name))
+  const running = Object.values(s.Foreground ?? {})
+  const all = [s, ...running]
+  const open = all.some((c) => Object.entries(c.AllowFunnel ?? {}).some(([name, on]) => on && at(name)))
+  const sitesOf = (list: z.infer<typeof webPart>[]) => list.flatMap((c) => Object.entries(c.Web ?? {}).filter(([name]) => at(name)))
+  const taken = (list: z.infer<typeof webPart>[]) => !!sitesOf(list).length || list.some((c) => !!c.TCP?.[String(port)])
+  const sites = sitesOf(all)
   const paths = sites.flatMap(([, site]) => Object.entries(site.Handlers ?? {}))
-  if (sites.length === 1 && paths.length === 1 && paths[0][0] === '/') return { target: paths[0][1].Proxy ?? OTHER, open }
-  return { target: sites.length || s.TCP?.[String(port)] ? OTHER : null, open }
+  const session = !taken([s]) && taken(running)
+  if (sites.length === 1 && paths.length === 1 && paths[0][0] === '/') return { target: paths[0][1].Proxy ?? OTHER, open, session }
+  return { target: taken(all) ? OTHER : null, open, session }
 }

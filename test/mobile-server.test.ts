@@ -135,6 +135,39 @@ describe('antes do código', () => {
     expect(['100.63.0.1', '100.128.0.1', '10.0.0.1', '127.0.0.1', 'fd7a:115c:a1e1::1', '', '100.64.1.1.evil'].map(tailnetAddress)).toEqual(Array(7).fill(false))
   })
 
+  it('a chave que vazou não abre nada no aparelho de outra pessoa', async () => {
+    const d = await make({ who: async (ip) => (ip === '100.64.1.1' ? { name: 'iPhone' } : null) })
+    const { id, cookie } = d.known()
+    const asks: [string, string?][] = [['/'], ['/mobile.html'], ['/assets/a.js'], ['/media/%2Fa.png'], ['/get/abc'], ['/upload?id=1', 'POST'], ['/leave', 'POST'], ['/nada', 'POST']]
+    for (const [path, method] of asks) expect((await d.http(path, { method, headers: { Cookie: cookie, 'X-Forwarded-For': '100.100.2.2' } })).status, path).toBe(403)
+    // Nem para quem bate direto na porta, sem passar pelo Tailscale.
+    for (const [path, method] of asks) expect((await d.http(path, { method, headers: { Cookie: cookie } })).status, path).toBe(403)
+    expect(d.store.phones().map((p) => p.id)).toEqual([id])
+    expect((await d.http('/', { headers: { Cookie: cookie, 'X-Forwarded-For': '100.64.1.1' } })).text).toBe('<p>escritório</p>')
+  })
+
+  it('pergunta ao Tailscale uma vez por aparelho, e de novo depois de um tempo', async () => {
+    let at = 1_000_000
+    const who = vi.fn(async (ip: string) => (ip === '100.64.1.1' ? { name: 'iPhone' } : null))
+    const d = await make({ now: () => at, who })
+    const { cookie } = d.known()
+    const get = (ip: string) => d.http('/assets/a.js', { headers: { Cookie: cookie, 'X-Forwarded-For': ip } }).then((r) => r.status)
+    expect(await Promise.all(Array.from({ length: 20 }, () => get('100.64.1.1')))).toEqual(Array(20).fill(200))
+    expect(who).toHaveBeenCalledTimes(1)
+    at += 30_001
+    await get('100.64.1.1')
+    expect(who).toHaveBeenCalledTimes(2)
+    // O "não" vale menos: a pessoa pode estar trocando de conta.
+    expect([await get('100.100.2.2'), await get('100.100.2.2')]).toEqual([403, 403])
+    expect(who).toHaveBeenCalledTimes(3)
+    at += 3_001
+    await get('100.100.2.2')
+    expect(who).toHaveBeenCalledTimes(4)
+    // Sem chave, ninguém faz o computador trabalhar.
+    await d.http('/assets/a.js', { headers: { 'X-Forwarded-For': '100.64.9.9' } })
+    expect(who).toHaveBeenCalledTimes(4)
+  })
+
   it('no máximo dez celulares', async () => {
     const d = await make()
     for (let i = 0; i < MOBILE_LIMITS.phones; i++) d.known()
@@ -174,6 +207,16 @@ describe('esquecer', () => {
     const r = await d.http('/leave', { method: 'POST', headers: { Cookie: cookie } })
     expect([r.status, r.headers['set-cookie']![0]]).toEqual([200, expect.stringContaining('Max-Age=0')])
     expect(d.store.phones()).toEqual([])
+  })
+
+  it('fechado com a porta ainda presa: a página cai e ninguém entra, nem com a chave', async () => {
+    const d = await make()
+    const { cookie } = d.known()
+    const p = await d.page(cookie)
+    d.server.shut()
+    expect(await p.gone()).toBe(LINE.off)
+    for (const path of ['/', '/assets/a.js', '/sw.js']) expect((await d.http(path, { headers: { Cookie: cookie } })).status, path).toBe(421)
+    await expect(d.page(cookie)).rejects.toThrow()
   })
 
   it('desligar o mobile fecha tudo', async () => {

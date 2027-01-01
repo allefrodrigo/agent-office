@@ -82,6 +82,9 @@ const PUBLIC = /^\/mobile\/icon-(mask-)?\d{2,3}\.png$/
 const PING_MS = 20_000
 /** While a long message arrives, the phone hears this often that the line is alive. */
 const TELL_MS = 1_000
+/** How long Tailscale's answer about a device is worth. */
+const KNOWN_MS = 30_000
+const REFUSED_MS = 3_000
 /** Nobody takes this long to send twelve letters, nor stays this quiet in the middle of a file. */
 const PAIR_MS = 10_000
 const STUCK_MS = 60_000
@@ -134,6 +137,8 @@ export class MobileServer {
   private seats = new Set<Seat>()
   private code: { value: string; expiresAt: number; tries: number } | null = null
   private beat: NodeJS.Timeout | null = null
+  /** Whose device each address is, as Tailscale said a moment ago. */
+  private devices = new Map<string, { until: number; who: Promise<{ name: string } | null | undefined> }>()
   /** `https://mac.tailnet.ts.net:47611`: the only address this door answers by. */
   private origin = ''
   private now: () => number
@@ -171,18 +176,22 @@ export class MobileServer {
     return (server.address() as AddressInfo).port
   }
 
-  stop(): void {
+  /** Everybody out and nobody in, with the port still held: with no origin, every request is refused. */
+  shut(): void {
     this.cancelOffer()
+    this.origin = ''
     for (const s of this.seats) this.leave(s, LINE.off)
-    if (this.beat) clearInterval(this.beat)
-    this.beat = null
-    const server = this.http
-    this.http = null
-    if (!server) return
-    server.close()
     // The goodbye above goes out first.
     const open = [...this.sockets]
     setTimeout(() => open.forEach((s) => s.destroy()), 300).unref?.()
+  }
+
+  stop(): void {
+    this.shut()
+    if (this.beat) clearInterval(this.beat)
+    this.beat = null
+    this.http?.close()
+    this.http = null
   }
 
   /** Where the phones see this door. */
@@ -250,19 +259,37 @@ export class MobileServer {
 
   /**
    * WARNING: this door is never for the open internet. If somebody turns Tailscale Funnel on for this
-   * port, what comes that way has a public address, and stops here before any page.
+   * port, what comes that way has a public address, and stops here before any page. So does what
+   * did not come through Tailscale at all.
    */
-  private fromInternet(req: IncomingMessage): boolean {
+  private fromOutside(req: IncomingMessage): boolean {
     const ip = this.address(req)
-    return req.headers['tailscale-funnel-request'] !== undefined || (!!ip && !tailnetAddress(ip))
+    return req.headers['tailscale-funnel-request'] !== undefined || (ip ? !tailnetAddress(ip) : !!this.d.who)
   }
 
   /** Tailscale says the device is not the player's. Missing = not told, and the code or the key decide alone. */
   private async stranger(req: IncomingMessage): Promise<{ name?: string; refused: boolean }> {
     const ip = this.address(req)
     if (!ip || !this.d.who) return { refused: false }
-    const who = await this.d.who(ip).catch(() => undefined)
+    let asked = this.devices.get(ip)
+    // A page asks for dozens of files, and each question to Tailscale is a process.
+    if (!asked || asked.until < this.now()) {
+      if (this.devices.size >= 200) this.devices.clear()
+      const fresh = { until: this.now() + KNOWN_MS, who: this.d.who(ip).catch(() => undefined) }
+      this.devices.set(ip, (asked = fresh))
+      // A no is worth less: the player may be changing accounts right now.
+      void fresh.who.then((who) => who || (fresh.until = this.now() + REFUSED_MS))
+    }
+    const who = await asked.who
     return { name: who?.name, refused: who === null }
+  }
+
+  /** The phone of this key, on a device of the player's. null = on somebody else's: a key that leaked opens nothing. */
+  private async caller(req: IncomingMessage): Promise<PhoneRecord | null | undefined> {
+    if (!this.phoneOf(req)) return undefined
+    if ((await this.stranger(req)).refused) return null
+    // Asked again: the phone may have been forgotten, or the office closed to phones, meanwhile.
+    return this.origin ? this.phoneOf(req) : undefined
   }
 
   // ---------- HTTP ----------
@@ -270,7 +297,7 @@ export class MobileServer {
   private async route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const end = (status: number, body = '', headers: Record<string, string> = {}) => void res.writeHead(status, { ...SAFE, ...NO_STORE, 'Content-Type': 'text/plain; charset=utf-8', ...headers }).end(body)
     const json = (status: number, body: unknown, headers: Record<string, string> = {}) => end(status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8', ...headers })
-    if (this.fromInternet(req)) return end(403, '', { Connection: 'close' })
+    if (this.fromOutside(req)) return end(403, '', { Connection: 'close' })
     if (!this.rightHost(req)) return end(421)
     const url = new URL(req.url ?? '/', this.origin)
     const path = url.pathname
@@ -278,8 +305,8 @@ export class MobileServer {
       // `close`: whoever is refused does not keep the connection by sending a body forever.
       if (!this.ours(req)) return end(403, '', { Connection: 'close' })
       if (path === '/pair') return this.pair(req, json)
-      const phone = this.phoneOf(req)
-      if (!phone) return end(401, '', { Connection: 'close' })
+      const phone = await this.caller(req)
+      if (!phone) return end(phone === null ? 403 : 401, '', { Connection: 'close' })
       if (path === '/upload') return this.upload(req, url, phone, json)
       if (path === '/leave') {
         this.d.store.remove(phone.id)
@@ -292,8 +319,10 @@ export class MobileServer {
     if (req.method !== 'GET' && req.method !== 'HEAD') return end(405, '', { Allow: 'GET, HEAD, POST', Connection: 'close' })
     if (path === '/manifest.webmanifest') return end(200, MANIFEST, { 'Content-Type': 'application/manifest+json' })
     if (path === '/sw.js') return end(200, SERVICE_WORKER, { 'Content-Type': 'text/javascript; charset=utf-8' })
-    const phone = PUBLIC.test(path) ? null : this.phoneOf(req)
-    if (phone === undefined) return path === '/' ? end(200, PAIR_PAGE, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAIR_CSP }) : end(401)
+    const open = PUBLIC.test(path)
+    const phone = open ? undefined : await this.caller(req)
+    if (phone === null) return end(403, '', { Connection: 'close' })
+    if (!phone && !open) return path === '/' ? end(200, PAIR_PAGE, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Security-Policy': PAIR_CSP }) : end(401)
     if (phone) {
       if (path.startsWith('/media/')) return this.media(req, res, url, end)
       if (path.startsWith('/get/')) return this.download(req, res, path.slice(5), phone, end)
@@ -313,8 +342,8 @@ export class MobileServer {
     res.end(req.method === 'HEAD' ? undefined : file.body)
   }
 
-  // WARNING: cookies ignore the port, so another server on this same computer and name receives this
-  // one. It already runs here, as this user; no other machine ever sees it.
+  // WARNING: cookies ignore the port, so another HTTPS server under this same name would receive this
+  // one. Only who controls Tailscale on this computer can put one there; no other machine ever sees it.
   private cookie(key: string, seconds: number): string {
     return `${COOKIE}=${key}; Path=/; Max-Age=${seconds}; Secure; HttpOnly; SameSite=Strict`
   }
@@ -430,12 +459,9 @@ export class MobileServer {
   private async upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
     const refuse = (status: string) => void socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`)
     socket.on('error', () => socket.destroy())
-    if (this.fromInternet(req) || !this.rightHost(req) || !this.ours(req) || req.url !== '/line') return refuse('403 Forbidden')
-    if (!this.phoneOf(req)) return refuse('401 Unauthorized')
-    if ((await this.stranger(req)).refused) return refuse('403 Forbidden')
-    // Asked again: the phone may have been forgotten, or the office closed to phones, meanwhile.
-    const phone = this.phoneOf(req)
-    if (!phone || !this.http) return refuse('401 Unauthorized')
+    if (this.fromOutside(req) || !this.rightHost(req) || !this.ours(req) || req.url !== '/line') return refuse('403 Forbidden')
+    const phone = await this.caller(req)
+    if (!phone) return refuse(phone === null ? '403 Forbidden' : '401 Unauthorized')
     this.wss.handleUpgrade(req, socket, head, (ws) => this.open(ws, phone))
   }
 

@@ -86,7 +86,7 @@ export function mediaPathsIn(text: string, max = 40): string[] {
   }
   take(/"([^"\n]{1,400}\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm|mp3|wav|m4a))"/gi)
   take(/'([^'\n]{1,400}\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm|mp3|wav|m4a))'/gi)
-  take(/([^\s"'`<>()[\],;:=|]{1,400}\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm|mp3|wav|m4a))(?![\w.])/gi)
+  take(/((?:\b[a-z]:(?=[\\/]))?[^\s"'`<>()[\],;:=|]{1,400}\.(?:png|jpe?g|webp|gif|mp4|mov|m4v|webm|mp3|wav|m4a))(?![\w.])/gi)
   return [...out]
 }
 

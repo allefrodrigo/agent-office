@@ -13,7 +13,7 @@ const DAY = 86_400_000
 describe('MobileStore', () => {
   it('começa desligado e sem celulares', () => {
     const s = new MobileStore(dir())
-    expect([s.on, s.phones(), s.published]).toEqual([false, [], undefined])
+    expect([s.on, s.phones()]).toEqual([false, []])
   })
 
   it('a chave do celular nunca chega ao disco, só a impressão dela', () => {

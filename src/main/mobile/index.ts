@@ -13,6 +13,7 @@ import type { MobileStore } from './store'
  */
 
 const REPUBLISH_MS = 60_000
+const LOST_MS = 2_000
 
 export interface MobileDeps {
   store: MobileStore
@@ -37,8 +38,6 @@ export class MobileDesk {
   private server: MobileServer
   private url: string | undefined
   private starting = false
-  /** `tailscale serve` was asked for and did not answer yet. */
-  private trying = false
   private retry: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
   private closed = false
@@ -60,7 +59,7 @@ export class MobileDesk {
   }
 
   start(): void {
-    if (this.d.store.on || this.d.store.published) void this.sync()
+    if (this.d.store.on) void this.sync()
   }
 
   state(): MobileState {
@@ -103,13 +102,12 @@ export class MobileDesk {
     this.retry = null
     if (this.closed) return
     if (!store.on) {
-      this.server.stop()
       this.url = undefined
-      const p = store.published
-      if (p && !direct) {
-        if (await tailscale.unpublishWeb(p.port, p.targets)) store.published = undefined
-        else this.again()
-      }
+      // Nobody comes in from here on. The port stays ours until Tailscale lets go of it: another
+      // program listening there would get the phones, and their keys.
+      this.server.shut()
+      if (!direct && !(await tailscale.unpublishWeb(port))) return this.again()
+      this.server.stop()
       return
     }
     const local = await this.server.start(direct?.port ?? 0)
@@ -119,24 +117,27 @@ export class MobileDesk {
     }
     await tailscale.refresh()
     if (this.closed) return
-    const before = store.published?.targets ?? []
-    // Written before the port changes: if the app dies halfway, the next start knows both are ours.
-    const about = (target: string) => {
-      this.trying = true
-      store.published = { port, targets: [...before.filter((t) => t !== target), target].slice(-20) }
-    }
-    const target = tailscale.info.state === 'ready' && tailscale.host ? await tailscale.publishWeb(port, local, before, about) : null
+    const target = tailscale.info.state === 'ready' && tailscale.host ? await tailscale.publishWeb(port, local, () => this.lost()) : null
     if (this.closed) return
-    this.trying = false
     this.url = target ? `https://${tailscale.host}:${port}` : undefined
     if (!target) return this.again()
     this.server.setOrigin(this.url!)
-    if (before.join() !== target) store.published = { port, targets: [target] }
   }
 
-  private again(): void {
+  /** Tailscale closed, updated or changed accounts, and the address went with it. */
+  private lost(): void {
+    if (this.closed || !this.d.store.on) return
+    log.warn('Celular: o endereço saiu do ar; publicando de novo')
+    this.url = undefined
+    this.starting = true
+    this.changed()
+    this.again(LOST_MS)
+  }
+
+  private again(ms = REPUBLISH_MS): void {
     if (this.closed) return
-    this.retry = setTimeout(() => void this.sync(), REPUBLISH_MS)
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = setTimeout(() => void this.sync(), ms)
     this.retry.unref?.()
   }
 
@@ -192,9 +193,8 @@ export class MobileDesk {
     if (this.closed) return
     this.closed = true
     if (this.retry) clearTimeout(this.retry)
+    this.server.shut()
+    if (!this.d.direct) this.d.tailscale.unpublishWebNow(this.d.port)
     this.server.stop()
-    const p = this.d.store.published
-    // Halfway, `serve` may still finish after this: the note stays, and the next start checks it.
-    if (p && !this.d.direct && this.d.tailscale.unpublishWebNow(p.port, p.targets) && !this.trying) this.d.store.published = undefined
   }
 }

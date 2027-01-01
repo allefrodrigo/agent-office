@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { appOf, fileKind, frontMatterAsCode, hostOf, isSecretPath, linksIn, linksOf, mediaPathsIn, touchedFiles, underRoot } from '@shared/computer'
 import type { ComputerItem } from '@shared/types'
@@ -33,6 +33,8 @@ describe('textos e caminhos do computador do agente', () => {
   it('acha imagens e vídeos citados num comando ou na saída', () => {
     expect(mediaPathsIn('salvo em out/shot-1.png, "/tmp/com espaço/a.webp" e https://x.com/logo.png')).toEqual(['/tmp/com espaço/a.webp', 'out/shot-1.png'])
     expect(mediaPathsIn('rm *.png ${DIR}/a.png')).toEqual([])
+    // A unidade do Windows faz parte do caminho.
+    expect(mediaPathsIn('salvo em C:\\shots\\a.png, foto:b.png e file:///tmp/c.png')).toEqual(['C:\\shots\\a.png', 'b.png', '///tmp/c.png'])
   })
 
   it('cobre arquivos de senha, menos os de exemplo', () => {
@@ -61,7 +63,7 @@ describe('leitura da transcrição', () => {
       { line: 14, removed: [], added: ['d'] },
     ])
     const [edit] = parsed(use('e1', 'Edit', { file_path: 'src/a.ts', old_string: 'b', new_string: 'B' }), result('e1', 'ok', { toolUseResult: { structuredPatch } }))
-    expect(edit).toMatchObject({ kind: 'write', path: '/w/loja/src/a.ts', done: true })
+    expect(edit).toMatchObject({ kind: 'write', path: resolve('/w/loja/src/a.ts'), done: true })
     expect(edit.kind === 'write' && edit.hunks[0].line).toBe(11)
   })
 
@@ -141,7 +143,7 @@ describe('a transcrição ao vivo', () => {
 describe('os arquivos do computador', () => {
   const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd })
   const make = () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'comp-')))
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'comp-')))
     mkdirSync(join(root, 'src'))
     writeFileSync(join(root, 'src/a.ts'), 'um\ndois\n')
     git(root, 'init', '-q')
@@ -169,7 +171,7 @@ describe('os arquivos do computador', () => {
 
   it('só abre o que está na pasta ou o que a sessão usou', async () => {
     const root = make()
-    const out = realpathSync(mkdtempSync(join(tmpdir(), 'fora-')))
+    const out = realpathSync.native(mkdtempSync(join(tmpdir(), 'fora-')))
     writeFileSync(join(out, 'segredo.txt'), 'x')
     symlinkSync(join(out, 'segredo.txt'), join(root, 'atalho.txt'))
     expect((await readComputerFile(root, 'src/a.ts', [])).text).toBe('um\nDOIS\n')
@@ -192,7 +194,7 @@ describe('os arquivos do computador', () => {
 
   it('junta as imagens feitas e as citadas na saída', async () => {
     const root = make()
-    const out = realpathSync(mkdtempSync(join(tmpdir(), 'shots-')))
+    const out = realpathSync.native(mkdtempSync(join(tmpdir(), 'shots-')))
     writeFileSync(join(out, 'tela.png'), 'x')
     const cmd: ComputerItem = { id: '1', t: 1, done: true, kind: 'command', command: 'shot', output: `salvo em ${out}/tela.png e sumiu.png` }
     expect((await listMedia({ cwd: root }, [cmd])).map((m) => m.name).sort()).toEqual(['novo.png', 'tela.png'])

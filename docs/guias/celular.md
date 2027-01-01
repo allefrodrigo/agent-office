@@ -7,7 +7,7 @@ Abra o Agent Office no navegador do celular e faça o que você faria no computa
 - O [Tailscale](https://tailscale.com/download) instalado e conectado no computador e no celular, **com a mesma conta**.
 - O computador ligado, acordado e com o Agent Office aberto. Os agentes rodam nele; o celular só mostra e manda.
 
-Nenhuma porta fica aberta na internet nem na sua rede Wi-Fi.
+Nenhuma porta fica aberta na internet nem na sua rede Wi-Fi. O endereço só existe enquanto o Agent Office está aberto.
 
 ## Ativar
 

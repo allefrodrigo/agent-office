@@ -29,8 +29,6 @@ export type PhoneRecord = z.infer<typeof phoneSchema>
 
 const fileSchema = z.object({
   on: z.boolean().catch(false),
-  /** The Tailscale address this app published: the only one it may turn off. */
-  published: z.object({ port: z.number(), targets: z.array(z.string().max(100)).max(20) }).optional().catch(undefined),
   /** Signs the notifications, so only this office may send one to these phones. */
   vapid: z.object({ publicKey: z.string().max(200), privateKey: z.string().max(200) }).optional().catch(undefined),
   phones: z
@@ -85,15 +83,6 @@ export class MobileStore {
 
   set on(on: boolean) {
     this.data.on = on
-    this.write()
-  }
-
-  get published(): { port: number; targets: string[] } | undefined {
-    return this.data.published
-  }
-
-  set published(p: { port: number; targets: string[] } | undefined) {
-    this.data.published = p
     this.write()
   }
 

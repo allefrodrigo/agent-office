@@ -14,18 +14,20 @@ interface Serve {
   TCP?: Record<string, unknown>
   Web?: Record<string, { Handlers: Record<string, { Proxy?: string; Path?: string }> }>
   AllowFunnel?: Record<string, boolean>
+  Foreground?: Record<string, Serve>
 }
 
-/** A `tailscale` that remembers what it publishes. */
-function cli(over: Record<string, () => { code?: number; out?: string; err?: string } | Promise<{ code?: number }>> = {}, state = 'Running') {
+const STATUS = 'serve status --json'
+const to = (target: string): Serve => ({ TCP: { [PORT]: { HTTPS: true } }, Web: { [SITE]: { Handlers: { '/': { Proxy: target } } } } })
+
+/** A `tailscale` whose `serve` publishes while it runs, as the real one does. `says` = it writes this and publishes nothing. */
+function cli(over: Record<string, () => { code?: number; out?: string } | Promise<{ code?: number; out?: string }>> = {}, { says, delay = 0 }: { says?: string; delay?: number } = {}) {
   const calls: string[] = []
-  let serve: Serve = {}
-  const answer = (args: string[]) => {
-    if (args.join(' ') === 'serve status --json') return JSON.stringify(serve)
-    if (args.at(-1) === 'off') serve = {}
-    else if (args[0] === 'serve') serve = { TCP: { [PORT]: { HTTPS: true } }, Web: { [SITE]: { Handlers: { '/': { Proxy: args.at(-1) } } } } }
-    return args[0] === 'status' ? JSON.stringify({ BackendState: state, Self: { UserID: 7, HostName: 'mac', DNSName: 'Mac.rede.ts.net.' } }) : ''
-  }
+  let saved: Serve = {}
+  const running = new Map<string, { config: Serve; end(): void }>()
+  const all = (): Serve => (running.size ? { ...saved, Foreground: Object.fromEntries([...running].map(([id, r]) => [id, r.config])) } : saved)
+  const answer = (args: string[]) => (args[0] === 'status' ? JSON.stringify({ BackendState: 'Running', Self: { UserID: 7, HostName: 'mac', DNSName: 'Mac.rede.ts.net.' } }) : args.join(' ') === STATUS ? JSON.stringify(all()) : '')
+  let n = 0
   const ts = new Tailscale(
     'darwin',
     async (args) => {
@@ -35,56 +37,95 @@ function cli(over: Record<string, () => { code?: number; out?: string; err?: str
       return { code: 0, out: answer(args), err: '' }
     },
     (args) => (calls.push(args.join(' ')), answer(args)),
+    (args) => {
+      const id = `sessao-${++n}`
+      calls.push(args.join(' '))
+      let end = () => undefined as void
+      const ended = new Promise<void>((r) => (end = () => (clearTimeout(soon), running.delete(id), r())))
+      const soon = setTimeout(() => !says && running.set(id, { config: to(args.at(-1)!), end }), delay)
+      if (says && !says.includes('https://')) setTimeout(() => end(), 1)
+      return { said: () => says ?? '', stop: () => end(), ended }
+    },
+    1,
   )
-  return { ts, calls, set: (v: Serve) => (serve = v), get: () => serve }
+  return { ts, calls, set: (v: Serve) => (saved = v), get: all, held: () => [...running.values()].map((r) => Object.values(r.config.Web!)[0].Handlers['/'].Proxy), crash: () => running.forEach((r) => r.end()), leftover: (id: string, v: Serve) => running.set(id, { config: v, end: () => undefined }), forget: (id: string) => running.delete(id) }
 }
-const to = (target: string): Serve => ({ Web: { [SITE]: { Handlers: { '/': { Proxy: target } } } } })
+const served = (c: { calls: string[] }) => c.calls.filter((l) => l.startsWith('serve') && l !== STATUS)
 
 describe('o endereço HTTPS no Tailscale', () => {
-  it('publica, troca a própria porta e confere o que ficou', async () => {
-    const { ts, calls } = cli()
-    const noted: string[] = []
-    expect(await ts.publishWeb(PORT, 5001, [], (t) => noted.push(t))).toBe('http://127.0.0.1:5001')
-    expect(await ts.publishWeb(PORT, 5001, [], (t) => noted.push(t))).toBe('http://127.0.0.1:5001')
-    expect(await ts.publishWeb(PORT, 5002, ['http://127.0.0.1:5001'])).toBe('http://127.0.0.1:5002')
-    expect(noted).toEqual(['http://127.0.0.1:5001'])
-    expect(calls.filter((c) => c.startsWith('serve --bg'))).toEqual([1, 2].map((n) => `serve --bg --yes --https=${PORT} http://127.0.0.1:500${n}`))
+  it('publica só enquanto o app vive, troca a porta e confere o que ficou', async () => {
+    const c = cli()
+    expect(await c.ts.publishWeb(PORT, 5001)).toBe('http://127.0.0.1:5001')
+    expect(await c.ts.publishWeb(PORT, 5001)).toBe('http://127.0.0.1:5001')
+    expect(await c.ts.publishWeb(PORT, 5002)).toBe('http://127.0.0.1:5002')
+    expect(c.held()).toEqual(['http://127.0.0.1:5002'])
+    // `--bg` deixaria o endereço no ar depois do app.
+    expect(served(c)).toEqual([1, 2].map((n) => `serve --yes --https=${PORT} http://127.0.0.1:500${n}`))
+    expect(await c.ts.unpublishWeb(PORT)).toBe(true)
+    expect(c.get()).toEqual({})
   })
 
   it('nunca mexe no que é de outro programa', async () => {
-    const others: Serve[] = [to('http://127.0.0.1:3000'), { TCP: { [PORT]: { TCPForward: '127.0.0.1:3000' } } }, { Web: { [SITE]: { Handlers: { '/': { Path: '/Users/x' } } } } }, { Web: { [SITE]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:5001' }, '/outro': { Proxy: 'http://127.0.0.1:3000' } } } } }]
+    const others: Serve[] = [
+      to('http://127.0.0.1:3000'),
+      { TCP: { [PORT]: { TCPForward: '127.0.0.1:3000' } } },
+      { Web: { [SITE]: { Handlers: { '/': { Path: '/Users/x' } } } } },
+      { Web: { [SITE]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:5001' }, '/outro': { Proxy: 'http://127.0.0.1:3000' } } } } },
+      { Foreground: { alguem: to('http://127.0.0.1:3000') } },
+    ]
     for (const other of others) {
       const { ts, calls, set } = cli()
       set(other)
-      expect(await ts.publishWeb(PORT, 5002, ['http://127.0.0.1:5001']), JSON.stringify(other)).toBeNull()
+      expect(await ts.publishWeb(PORT, 5002), JSON.stringify(other)).toBeNull()
       expect(ts.info.error).toContain('outro programa')
-      expect(await ts.unpublishWeb(PORT, ['http://127.0.0.1:5001'])).toBe(true)
-      expect(calls.every((c) => c === 'serve status --json')).toBe(true)
+      expect(await ts.unpublishWeb(PORT)).toBe(true)
+      ts.unpublishWebNow(PORT)
+      expect(calls.every((l) => l === STATUS)).toBe(true)
     }
   })
 
-  it('recusa uma porta aberta para a internet (Funnel)', async () => {
-    const { ts, calls, set } = cli()
-    set({ ...to('http://127.0.0.1:5001'), AllowFunnel: { [SITE]: true } })
-    expect(await ts.publishWeb(PORT, 5001, ['http://127.0.0.1:5001'])).toBeNull()
-    expect(ts.info.error).toContain(`tailscale funnel --https=${PORT} off`)
-    expect(calls).toEqual(['serve status --json'])
+  it('espera sair a publicação de um app que acabou de cair', async () => {
+    const c = cli()
+    c.leftover('velha', to('http://127.0.0.1:4999'))
+    setTimeout(() => c.forget('velha'), 5)
+    expect(await c.ts.publishWeb(PORT, 5001)).toBe('http://127.0.0.1:5001')
+  })
+
+  it('recusa uma porta aberta para a internet (Funnel), antes e depois de publicar', async () => {
+    const c = cli()
+    c.set({ AllowFunnel: { [SITE]: true } })
+    expect(await c.ts.publishWeb(PORT, 5001)).toBeNull()
+    expect(c.ts.info.error).toContain(`tailscale funnel --https=${PORT} off`)
+    expect(c.calls).toEqual([STATUS])
     // O Funnel de outra porta não é desta conversa.
-    set({ AllowFunnel: { 'mac.rede.ts.net:443': true } })
-    expect(await ts.publishWeb(PORT, 5001)).toBe('http://127.0.0.1:5001')
+    c.set({ AllowFunnel: { 'mac.rede.ts.net:443': true } })
+    expect(await c.ts.publishWeb(PORT, 5001)).toBe('http://127.0.0.1:5001')
+    c.set({ AllowFunnel: { [SITE]: true } })
+    expect(await c.ts.publishWeb(PORT, 5001)).toBeNull()
+    expect(c.held()).toEqual([])
   })
 
   it('explica o que falta: HTTPS desligado, permissão, Tailscale mudo', async () => {
-    const off = cli({ 'serve --bg': () => ({ code: 1, err: 'Serve is not enabled\n https://login.tailscale.com/f/serve?node=abc\n' }) })
+    const off = cli({}, { says: 'Serve is not enabled\n https://login.tailscale.com/f/serve?node=abc\n' })
     expect(await off.ts.publishWeb(PORT, 5001)).toBeNull()
     expect(off.ts.info.link).toBe('https://login.tailscale.com/f/serve?node=abc')
-    const denied = cli({ 'serve --bg': () => ({ code: 1, err: 'Access denied: serve config denied' }) })
-    await denied.ts.publishWeb(PORT, 5001)
+    const denied = cli({}, { says: 'Access denied: serve config denied' })
+    expect(await denied.ts.publishWeb(PORT, 5001)).toBeNull()
     expect(denied.ts.info.error).toContain('--operator=$USER')
     const mute = cli({ 'serve status': () => ({ code: 1 }) })
     expect(await mute.ts.publishWeb(PORT, 5001)).toBeNull()
-    expect(mute.calls).toEqual(['serve status --json'])
-    expect(await mute.ts.unpublishWeb(PORT, ['http://127.0.0.1:5001'])).toBe(false)
+    expect(mute.calls).toEqual([STATUS])
+  })
+
+  it('avisa quando o endereço sai do ar sozinho, e só então', async () => {
+    const c = cli()
+    const gone = vi.fn()
+    await c.ts.publishWeb(PORT, 5001, gone)
+    await c.ts.unpublishWeb(PORT)
+    await c.ts.publishWeb(PORT, 5001, gone)
+    expect(gone).not.toHaveBeenCalled()
+    c.crash()
+    await vi.waitFor(() => expect(gone).toHaveBeenCalledOnce())
   })
 })
 
@@ -111,10 +152,10 @@ describe('Ativar mobile', () => {
   })
 
   it('liga, mostra o endereço e o QR; desliga e tira do ar', async () => {
-    const { d, store, tail, events } = desk()
+    const { d, tail, events } = desk()
     const s = await d.enable(true)
     expect(s).toMatchObject({ on: true, starting: false, url: `https://${SITE}` })
-    expect(store.published?.targets).toHaveLength(1)
+    expect(tail.held()).toHaveLength(1)
     const o = d.offer()
     expect(o.code).toMatch(/^[2-9A-HJ-NP-Z]{12}$/)
     expect(o.url).toBe(`https://${SITE}/#${o.code}`)
@@ -122,51 +163,79 @@ describe('Ativar mobile', () => {
     // O código só vai para a janela que pediu, nunca para todo mundo.
     expect(JSON.stringify(events)).not.toContain(o.code)
     expect((await d.enable(false)).url).toBeUndefined()
-    expect([tail.get(), store.published]).toEqual([{}, undefined])
+    expect(tail.get()).toEqual({})
     expect(events.at(-1)).toMatchObject({ type: 'mobile', mobile: { on: false } })
   })
 
   it('ligar e desligar depressa não deixa o endereço no ar', async () => {
-    const { d, store, tail } = desk(cli({ 'serve --bg': () => new Promise((r) => setTimeout(() => r({ code: 1 }), 20)) }))
+    const { d, tail } = desk(cli({}, { delay: 20 }))
     void d.enable(true)
     void d.enable(false)
     void d.enable(true)
     await d.enable(false)
-    expect([d.state().on, d.state().url, tail.get(), store.published]).toEqual([false, undefined, {}, undefined])
+    expect([d.state().on, d.state().url, tail.get()]).toEqual([false, undefined, {}])
   })
 
-  it('o app fecha: tira do ar; se não deu, a próxima abertura sabe que a porta é dela', async () => {
+  it('o app fecha, mesmo no meio da publicação: o endereço sai junto', async () => {
     const a = desk()
     await a.d.enable(true)
     a.d.stop()
-    expect([a.tail.get(), a.store.published, a.store.on]).toEqual([{}, undefined, true])
+    expect([a.tail.get(), a.store.on]).toEqual([{}, true])
 
-    // Caiu sem fechar: o endereço velho ficou publicado.
-    const tail = cli()
-    const dir = mkdtempSync(join(tmpdir(), 'celular-'))
-    const old = new MobileStore(dir)
-    old.on = true
-    old.published = { port: PORT, targets: ['http://127.0.0.1:5001'] }
-    tail.set(to('http://127.0.0.1:5001'))
-    const b = desk(tail, {}, new MobileStore(dir))
-    b.d.start()
-    await vi.waitFor(() => expect(b.d.state().url).toBe(`https://${SITE}`))
-    expect(tail.get()).not.toEqual(to('http://127.0.0.1:5001'))
+    const b = desk(cli({}, { delay: 300 }))
+    void b.d.enable(true)
+    await vi.waitFor(() => expect(served(b.tail)).toHaveLength(1), { interval: 5 })
+    b.d.stop()
+    await new Promise((r) => setTimeout(r, 350))
+    expect([b.tail.get(), b.d.state().url]).toEqual([{}, undefined])
+
+    // Saindo antes de o `serve` começar, ele nem começa.
+    const c = desk()
+    const opening = c.d.enable(true)
+    c.d.stop()
+    await opening
+    expect([served(c.tail), c.tail.get()]).toEqual([[], {}])
+    c.tail.ts.unpublishWebNow(PORT)
+    expect(await c.tail.ts.publishWeb(PORT, 5001)).toBeNull()
+    expect(served(c.tail)).toEqual([])
   })
 
-  it('o app fecha no meio da publicação: a anotação fica, e a próxima abertura sabe que a porta é dela', async () => {
-    let free = () => undefined as void
-    const { d, store } = desk(cli({ 'serve --bg': () => new Promise((r) => (free = () => r({ code: 0 }))) }))
-    void d.enable(true)
-    await vi.waitFor(() => expect(store.published).toBeDefined())
-    d.stop()
-    free()
-    await new Promise((r) => setTimeout(r, 20))
-    expect(store.published?.targets).toHaveLength(1)
+  /** Somebody still answers at the local port the address points to. */
+  const answers = (target: string) =>
+    fetch(target).then(
+      (r) => r.status,
+      () => null,
+    )
+
+  it('a porta local só fica livre depois que o Tailscale larga o endereço', async () => {
+    let mute = false
+    const tail = cli({ 'serve status': () => (mute ? { code: 1 } : { out: JSON.stringify(tail.get()) }) })
+    const { d } = desk(tail)
+    await d.enable(true)
+    const target = tail.held()[0]!
+    mute = true
+    // O Tailscale não confirmou: a porta continua nossa, e não atende ninguém.
+    await d.enable(false)
+    expect(await answers(target)).toBe(403)
+    mute = false
+    await d.enable(false)
+    expect(await answers(target)).toBeNull()
+  })
+
+  it('o Tailscale fechou e voltou: publica de novo sozinho', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    const { d, tail } = desk()
+    await d.enable(true)
+    tail.crash()
+    await vi.waitFor(() => expect(d.state()).toMatchObject({ on: true, starting: true }))
+    expect(d.state().url).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(2_000)
+    await vi.waitFor(() => expect(d.state().url).toBe(`https://${SITE}`))
+    expect(tail.held()).toHaveLength(1)
   })
 
   it('sem Tailscale, diz o que fazer e tenta de novo sozinho', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     let up = false
     const tail = cli({ 'status --json': () => ({ out: JSON.stringify(up ? { BackendState: 'Running', Self: { UserID: 7, HostName: 'mac', DNSName: 'mac.rede.ts.net.' } } : { BackendState: 'Stopped' }) }) })
     const { d } = desk(tail)
@@ -174,7 +243,6 @@ describe('Ativar mobile', () => {
     expect(() => d.offer()).toThrow(/desligado/)
     up = true
     await vi.advanceTimersByTimeAsync(60_000)
-    vi.useRealTimers()
     await vi.waitFor(() => expect(d.state().url).toBe(`https://${SITE}`))
   })
 

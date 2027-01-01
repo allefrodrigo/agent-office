@@ -521,13 +521,18 @@ describe('quem não foi convidado', () => {
 
   it('quem conecta e fica calado cai em segundos, e poucos cabem ao mesmo tempo', async () => {
     const { port } = await paired()
-    const quiet = await Promise.all(Array.from({ length: 8 }, () => call(port)))
+    const gone: number[] = []
+    const ends: Promise<Buffer>[] = []
+    await Promise.all(Array.from({ length: 8 }, async (_, i) => void ends.push(hungUp(await call(port)).then((b) => (gone.push(i), b)))))
     await new Promise((r) => setTimeout(r, 50))
-    // O nono entra no lugar do mais antigo, em vez de ficar de fora.
-    const last = call(port)
-    expect((await hungUp(quiet[0])).length).toBe(0)
-    expect((await last).destroyed).toBe(false)
-    await Promise.all([...quiet.slice(1), await last].map(hungUp))
+    expect(gone).toEqual([])
+    // O nono entra no lugar do mais antigo, em vez de ficar de fora. Qual é, só o sistema sabe: as oito chegaram juntas.
+    const last = await call(port)
+    const lastEnd = hungUp(last)
+    expect((await Promise.race(ends)).length).toBe(0)
+    await new Promise((r) => setTimeout(r, 50))
+    expect([gone.length, last.destroyed]).toEqual([1, false])
+    await Promise.all([...ends, lastEnd])
   })
 
   it('oito calados não impedem o computador pareado de entrar', async () => {
